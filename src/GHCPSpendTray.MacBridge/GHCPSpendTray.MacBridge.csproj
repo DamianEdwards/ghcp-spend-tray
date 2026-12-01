@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>GHCPSpendTray.MacBridge</AssemblyName>
     <IsAotCompatible>true</IsAotCompatible>
     <PublishAot>true</PublishAot>
     <NativeLib>Shared</NativeLib>
+    <!-- Keep the bridge filename used by the macOS linker and packaging scripts. -->
+    <UseNativeLibPrefix>false</UseNativeLibPrefix>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>

@@ -1,6 +1,6 @@
 # Build and contribute
 
-GHCPSpendTray shares C# domain and application logic compiled with .NET 10
+GHCPSpendTray shares C# domain and application logic compiled with .NET 11
 Native AOT. Windows uses WinUI 3 and
 [Microsoft UI Reactor](https://microsoft.github.io/microsoft-ui-reactor/main/);
 macOS uses native SwiftUI and AppKit.
