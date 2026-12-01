@@ -1,7 +1,7 @@
 # Working in this repository
 
 GHCPSpendTray has Windows 11 (WinUI 3 / Microsoft UI Reactor) and macOS
-(SwiftUI / AppKit) frontends sharing .NET 10 Native AOT logic.
+(SwiftUI / AppKit) frontends sharing .NET 11 Native AOT logic.
 Use the SDK pinned in `global.json`; Windows builds require
 the Windows SDK and Visual Studio C++ build tools (including ARM64 tools for
 packaging).

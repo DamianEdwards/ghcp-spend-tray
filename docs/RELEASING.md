@@ -64,7 +64,7 @@ exits both app instances; stop the dashboard after verification.
 
 Diagnostic sampling, batch options and resource attributes use the OTel SDK's
 supported environment settings. These do not configure the tracked pipeline.
-HTTP spans use .NET 10's native `System.Net.Http` ActivitySource. The transport
+HTTP spans use the built-in `System.Net.Http` ActivitySource. The transport
 uses a no-output context propagator so collecting spans does not send trace
 headers to GitHub; a null propagator would disable the HTTP spans themselves.
 

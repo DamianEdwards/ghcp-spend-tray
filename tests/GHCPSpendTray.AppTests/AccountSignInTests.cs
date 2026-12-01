@@ -32,7 +32,7 @@ internal static class AccountSignInTests
         Check(session.SigningIn && session.ShowAddForm && !session.EditingHost && session.Host == "github.com",
             "Add account starts github.com authorization immediately without an extra click");
         await Until(() => session.Prompt is not null);
-        Check(copies.SequenceEqual(["TEST-CODE"]) && session.CodeCopied && session.ClipboardError is null,
+        Check(copies.SequenceEqual(new[] { "TEST-CODE" }) && session.CodeCopied && session.ClipboardError is null,
             "the generated code is automatically copied once with successful feedback");
         var panel = UI.DeviceSignIn(session, session.Prompt!, 0);
         Check(Descendants(panel).OfType<TextBlockElement>().Any(text => text.Content == "TEST-CODE") &&
@@ -50,7 +50,7 @@ internal static class AccountSignInTests
         var actions = Descendants(panel).OfType<FlexElement>()
             .Single(row => row.Children.OfType<ButtonElement>().Any(button => button.Label == "Open browser"));
         Check(actions.Children.OfType<ButtonElement>().Select(button => button.Label)
-            .SequenceEqual(["Open browser", "Copy code"]), "browser is the leading action beside manual Copy");
+            .SequenceEqual(new[] { "Open browser", "Copy code" }), "browser is the leading action beside manual Copy");
         Check(credentials.Writes == 0 && (await store.LoadSettingsAsync()).Value.Accounts.Length == 0,
             "code generation alone cannot create an account");
         Check(!session.Prompt!.ToString().Contains("TEST-CODE"), "device prompt string representation redacts the code");

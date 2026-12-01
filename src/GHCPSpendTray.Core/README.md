@@ -1,6 +1,6 @@
 # GHCPSpendTray Core
 
-The core targets .NET 10 and is Native AOT compatible. It has no package dependencies.
+The core targets .NET 11 and is Native AOT compatible. It has no package dependencies.
 All JSON serialization uses generated metadata; `CoreJsonContext.Default.TokenSet` is
 the public metadata for platform Credential Manager payloads.
 
