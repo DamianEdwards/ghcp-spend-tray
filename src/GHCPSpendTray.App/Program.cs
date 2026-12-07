@@ -121,6 +121,8 @@ internal static class Program
             }
             RecordSmokePhase(directory, "Testing tray mouse/keyboard activation and settings navigation");
             await WaitForUI(shell, "controller initialization", () => shell.Session.Initialized && !shell.Session.Busy);
+            // Existing popup checks cover the detailed card; SmokeFlyoutCollapseAsync covers the collapsed default.
+            await OnUI(shell, () => shell.Session.FlyoutDetailsByDefault = true);
             await OnUI(shell, () =>
             {
                 if (shell.Flyout is not null) throw new InvalidOperationException("Hidden startup unexpectedly opened a window.");
@@ -415,7 +417,7 @@ internal static class Program
                     "PASS: fixed Save/Cancel footer, dirty Back/page/close/quit prompts and safe draft decisions, " +
                     "inline settings validation borders, field messages and accessible help text, correction and override reset, " +
                     "immediate semantic mouse/keyboard tray toggle, raw mouse callbacks ignored, no double-click shortcut, " +
-                    "popup settings gear, hide/reopen and focus transitions, synchronized automation and committed UI layout, " +
+                    "popup settings gear and Close button, collapsible popup account cards, hide/reopen and focus transitions, synchronized automation and committed UI layout, " +
                     "Reactor cost flyout, usage-first settings without sampled chart, independent collapsed account diagnostics, " +
                     "per-account estimate opt-in/off/unavailable, UTC disclosure and unchanged observed totals/tray, " +
                     "account avatars and diagnostics, add-account deep link, " +
@@ -643,6 +645,7 @@ internal static class Program
                         throw new InvalidOperationException("The compact popup sacrificed chart height or total readability.");
                 });
             }
+            await SmokeFlyoutCollapseAsync(shell, account.Key);
         }
         finally
         {
@@ -651,6 +654,35 @@ internal static class Program
                 account.CustomBudgetUsd, updateCustomBudget: true);
             await OnUI(shell, () => shell.Flyout!.Hide());
         }
+    }
+
+    private static async Task SmokeFlyoutCollapseAsync(ReactorShell shell, string key)
+    {
+        void AssertCard(bool expanded)
+        {
+            var window = shell.Flyout!;
+            bool detailed = Find(window, key + "_CompactDailyPlot") is not null && Find(window, key + "_ViewUsage") is not null;
+            bool summary = Find(window, key + "_Flyout_UsageSummaryBar") is not null &&
+                Find(window, key + "_FlyoutAmount") is TextBlock;
+            if (detailed != expanded || summary == expanded)
+                throw new InvalidOperationException($"Flyout card did not {(expanded ? "expand" : "collapse")} (detailed={detailed}, summary={summary}).");
+        }
+        await InvokeButtonAsync(shell, key + "_FlyoutShowLess", flyout: true);
+        await WaitForFlyoutUI(shell, "account card collapsed by Show less");
+        await OnUI(shell, () => AssertCard(expanded: false));
+        await InvokeButtonAsync(shell, key + "_FlyoutToggle", flyout: true);
+        await WaitForFlyoutUI(shell, "account card expanded by its chevron");
+        await OnUI(shell, () => AssertCard(expanded: true));
+        await InvokeButtonAsync(shell, key + "_FlyoutToggle", flyout: true);
+        await WaitForFlyoutUI(shell, "account card collapsed by its chevron");
+        await OnUI(shell, () => AssertCard(expanded: false));
+        await InvokeButtonAsync(shell, key + "_FlyoutToggle", flyout: true);
+        await WaitForFlyoutUI(shell, "re-expanded account card");
+        await OnUI(shell, () => AssertCard(expanded: true));
+        await InvokeButtonAsync(shell, "HideFlyout", flyout: true);
+        await WaitForFlyoutVisibility(shell, false, "after the flyout Hide button");
+        await OnUI(shell, shell.ShowFlyout);
+        await WaitForFlyoutUI(shell, "popup after Hide button");
     }
 
     private static async Task SmokeSingleAccountPopupAsync(ReactorShell shell)
@@ -1566,8 +1598,16 @@ internal static class Program
             if (Find(shell.SettingsWindow!, "TrayStyle") is not ComboBox style ||
                 Find(shell.SettingsWindow!, "TrayMode") is not ComboBox mode)
                 throw new InvalidOperationException("Native tray settings controls did not render.");
+            if (Find(shell.SettingsWindow!, "ExpandPopupCards") is not ComboBox cards ||
+                Find(shell.SettingsWindow!, "ShowPace") is not ToggleSwitch { IsOn: true } ||
+                Find(shell.SettingsWindow!, "PaceTolerancePercent") is not ComboBox { SelectedIndex: 0 } tolerance ||
+                Find(shell.SettingsWindow!, "ShowUnderPaceBadge") is not ToggleSwitch { IsOn: false } underBadge)
+                throw new InvalidOperationException("Popup and pace settings controls did not render with their defaults.");
             style.SelectedIndex = 1;
             mode.SelectedIndex = 1;
+            cards.SelectedIndex = 1;
+            tolerance.SelectedIndex = 1;
+            underBadge.IsOn = true;
         });
         await WaitForSettingsUI(shell, "draft tray style/mode");
         await OnUI(shell, () =>
@@ -1585,6 +1625,9 @@ internal static class Program
             if (shell.Session.Controller.Settings is not { TrayStyle: TrayIconStyle.Percentage, TrayMode: TrayDisplayMode.PerAccount } ||
                 shell.TrayIcons.Count != Math.Max(1, shell.Session.Dashboard.Accounts.Count))
                 throw new InvalidOperationException("Tray preferences did not reach the Shell.");
+            if (shell.Session.Controller.Settings is not
+                { ExpandPopupCards: true, ShowPace: true, PaceTolerancePercent: 10, ShowUnderPaceBadge: true })
+                throw new InvalidOperationException("Popup and pace preferences were not saved.");
             var icon = shell.TrayIcons.First();
             if (icon.AccountKey is not null)
             {

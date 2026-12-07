@@ -108,6 +108,10 @@ public sealed record AppSettings
     public int HistoryRetentionDays { get; set; } = 90;
     public TrayIconStyle TrayStyle { get; set; }
     public TrayDisplayMode TrayMode { get; set; }
+    public bool ShowPace { get; set; } = true;
+    public int PaceTolerancePercent { get; set; } = SpendPace.DefaultTolerancePercent;
+    public bool ExpandPopupCards { get; set; }
+    public bool ShowUnderPaceBadge { get; set; }
 
     public void Validate()
     {
@@ -118,6 +122,7 @@ public sealed record AppSettings
             throw new ArgumentException("History retention must be between 1 and 3650 days.");
         if (!Enum.IsDefined(TrayStyle) || !Enum.IsDefined(TrayMode))
             throw new ArgumentException("Unsupported tray display option.");
+        SpendPace.ValidateTolerance(PaceTolerancePercent);
         ValidateThresholds(AlertThresholds);
         ValidateSpendIncrement(SpendIncrementUsd);
         ArgumentNullException.ThrowIfNull(Accounts);

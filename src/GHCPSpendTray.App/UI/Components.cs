@@ -27,6 +27,45 @@ internal static class UI
     internal static string TrackingTargetAmount(decimal amount) => UsageFormatting.BudgetMoney(amount);
     internal static string UsageCaption(AccountView account) => account.ActualUsage is not null
         ? $"{(account.Percent is { } percent ? UsageFormatting.Percentage(percent) : "Unavailable")} used" : UsagePercentage(account);
+    private static string PaceDate(DateTimeOffset value) => value.ToLocalTime().ToString("MMM d", CultureInfo.CurrentCulture);
+    internal static string PaceSummary(SpendPace pace, bool customBudget)
+    {
+        string target = customBudget ? "budget" : "limit";
+        return pace.Status switch
+        {
+            PaceStatus.Under => $"Under pace \u00B7 {ApproximateMoney(-pace.DifferenceUsd)} below",
+            PaceStatus.OnPace => "On pace",
+            _ when pace.TargetReached => $"Over pace \u00B7 {target} reached",
+            _ when pace.TargetReachedAtUtc is { } reached => $"Over pace \u00B7 hits {target} ~{PaceDate(reached)}",
+            _ => "Over pace"
+        };
+    }
+    internal static string PaceDescription(SpendPace pace, bool customBudget)
+    {
+        string target = customBudget ? "custom budget" : "limit";
+        string outlook = pace.TargetReached ? $"You have already reached your {target}."
+            : pace.TargetReachedAtUtc is { } reached
+                ? $"At your month-to-date rate, you will reach your {target} around {reached.ToLocalTime():MMM d, h:mm tt}."
+                : $"At your month-to-date rate, you will stay within your {target} until it resets " +
+                    $"{pace.ResetAtUtc.ToUniversalTime().ToString("MMM d 'UTC'", CultureInfo.CurrentCulture)}.";
+        return $"Spending evenly, you would have used about {Money(pace.ExpectedUsd)} by now " +
+            $"({UsageFormatting.Percentage((decimal)pace.ExpectedFraction * 100)} of the month). " +
+            $"You are {Money(Math.Abs(pace.DifferenceUsd))} {(pace.DifferenceUsd < 0 ? "under" : "over")} that pace. " + outlook;
+    }
+    internal static string PaceBrush(SpendPace pace) => pace.Status != PaceStatus.Over ? "SystemFillColorSuccessBrush"
+        : pace.TargetReached ? "SystemFillColorCriticalBrush" : "SystemFillColorCautionBrush";
+    internal static Element PaceIndicator(AccountView account, SpendPace pace, string prefix, double fontSize)
+    {
+        string description = PaceDescription(pace, account.CustomBudgetUsd is not null);
+        // Panels have no automation peer, so the readable text element carries the details.
+        return HStack(5,
+            TextBlock(pace.Status == PaceStatus.Over ? "\uE7BA" : "\uE73E").FontFamily("Segoe Fluent Icons").FontSize(fontSize)
+                .Foreground(Theme.Ref(PaceBrush(pace))).VAlign(VerticalAlignment.Center).AccessibilityHidden()
+                .AutomationId(prefix + "PaceIcon"),
+            TextBlock(PaceSummary(pace, account.CustomBudgetUsd is not null)).FontSize(fontSize).SemiBold()
+                .VAlign(VerticalAlignment.Center).HelpText(description).AutomationId(prefix + "PaceSummary")
+        ).ToolTip(description).AutomationId(prefix + "Pace");
+    }
     internal static TextBlockElement Copy(string text) => TextBlock(text).TextWrapping().Foreground(Theme.SecondaryText);
     internal static Element SettingsInput(AppSession session, SettingsField field, string value, string label,
         string? placeholder = null, double? width = null, bool enabled = true)
@@ -192,6 +231,39 @@ internal static class UI
             ).ToolTip(EstimateDescription + " " + EstimateMethodFor(estimate)).AutomationId(idPrefix + "PeriodEstimate")
             : null;
 
+    private static Element UsageCaptionRow(AccountView account, string prefix, bool compact)
+    {
+        var caption = Copy(account.Percent is not null ? UsageCaption(account) :
+            account.Details.Unlimited ? "Unlimited" : "Limit percentage not available").FontSize(compact ? 12 : 14);
+        return account.ActualUsage is not null && account.Pace is { } pace
+            ? Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                caption.Grid(column: 0).VAlign(VerticalAlignment.Center).Margin(0, 0, 12, 0),
+                PaceIndicator(account, pace, prefix, compact ? 12 : 14).Grid(column: 1))
+            : caption;
+    }
+    internal static Element UsageSummary(AccountView account, string prefix, bool showUnderPace = false) => VStack(5,
+        account.Percent is { } percent
+            ? Progress((double)Math.Clamp(percent, 0, 100)).AutomationName(UsagePercentage(account))
+                .AutomationId(prefix + "UsageSummaryBar")
+            : null,
+        Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+            Copy(account.Percent is not null ? UsageCaption(account) :
+                account.Details.Unlimited ? "Unlimited" : "Limit percentage not available").FontSize(12)
+                .VAlign(VerticalAlignment.Center).Margin(0, 0, 12, 0).Grid(column: 0),
+            account.ActualUsage is not null && account.Pace is { } pace && (showUnderPace || pace.Status != PaceStatus.Under)
+                ? PaceBadge(account, pace, prefix).VAlign(VerticalAlignment.Center).Grid(column: 1) : null));
+    internal static Element PaceBadge(AccountView account, SpendPace pace, string prefix)
+    {
+        bool customBudget = account.CustomBudgetUsd is not null;
+        string label = pace.Status switch { PaceStatus.Under => "Under pace", PaceStatus.OnPace => "On pace", _ => "Over pace" };
+        string background = pace.Status != PaceStatus.Over ? "SystemFillColorSuccessBackgroundBrush"
+            : pace.TargetReached ? "SystemFillColorCriticalBackgroundBrush" : "SystemFillColorCautionBackgroundBrush";
+        string description = PaceSummary(pace, customBudget) + ". " + PaceDescription(pace, customBudget);
+        return Border(TextBlock(label).FontSize(11).SemiBold().Foreground(Theme.Ref(PaceBrush(pace)))
+                .HelpText(description).AutomationId(prefix + "PaceBadgeText"))
+            .Background(Theme.Ref(background)).CornerRadius(10).Padding(8, 2)
+            .ToolTip(description).AutomationId(prefix + "PaceBadge");
+    }
     internal static Element UsageMeter(AccountView account, string prefix, bool compact = false) => VStack(compact ? 5 : 6,
         account.ActualUsage is not null
             ? new ForecastTrackElement().Set(canvas => ForecastTrack.Apply(canvas, account, prefix, compact))
@@ -200,8 +272,7 @@ internal static class UI
             : account.Percent is { } percent
                 ? Progress((double)Math.Clamp(percent, 0, 100)).AutomationName(UsagePercentage(account))
                 : null,
-        Copy(account.Percent is not null ? UsageCaption(account) :
-            account.Details.Unlimited ? "Unlimited" : "Limit percentage not available").FontSize(compact ? 12 : 14),
+        UsageCaptionRow(account, prefix, compact),
         EstimateRow(account, prefix, rightAlignAmount: compact, showAmount: account.Forecast is null));
     internal static Element? EstimateDetails(AccountView account, string idPrefix = "") => account.PeriodEstimate is { } estimate
         ? VStack(12,
@@ -295,11 +366,13 @@ internal sealed class FlyoutComponent(AppSession session) : SessionComponent(ses
                 VStack(10, model.Accounts.Select(AccountCard).ToArray())
             ).Padding(0, 4);
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
-            Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+            Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], [GridSize.Auto],
                 UI.Logo(28).Grid(column: 0).Margin(0, 0, 10, 0),
                 TextBlock("GHCPSpendTray").FontSize(18).SemiBold().VAlign(VerticalAlignment.Center).Grid(column: 1),
                 UI.Glyph("\uE713", "Settings", () => Session.OpenSettings?.Invoke(SettingsPage.Usage))
-                    .AutomationId("OpenSettings").Grid(column: 2)
+                    .AutomationId("OpenSettings").Grid(column: 2),
+                UI.Glyph("\uE711", "Close", () => Session.HideFlyout?.Invoke())
+                    .AutomationId("HideFlyout").Grid(column: 3).Margin(4, 0, 0, 0)
             ).Grid(row: 0).Padding(20, 14),
             ScrollView(VStack(12, UI.Feedback(Session, showNotice: false), UI.UpdateNotice(Session), body))
                 .AutomationId("FlyoutBodyScroll").Grid(row: 1).Padding(20, 0),
@@ -313,20 +386,54 @@ internal sealed class FlyoutComponent(AppSession session) : SessionComponent(ses
             )).Background(Theme.CardBackground).Padding(20, 12).Grid(row: 2)
         ).Background(Theme.SolidBackground).AutomationId("SpendFlyout");
     }
-    private Element AccountCard(AccountView account) =>
-        Card(VStack(6,
-            Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+    private Element AccountCard(AccountView account)
+    {
+        bool expanded = Session.IsFlyoutExpanded(account.Key);
+        string key = account.Key;
+        string toggleLabel = (expanded ? "Collapse" : "Expand") + $" usage for {account.Login}";
+        return Card(VStack(6,
+            Border(Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto, GridSize.Auto], [GridSize.Auto],
                 UI.AccountPicture(account, 36).Grid(column: 0).Margin(0, 0, 10, 0),
-                VStack(2, TextBlock(account.Name).SemiBold(), UI.Copy(account.Host).FontSize(12)).Grid(column: 1),
-                account.ActualUsage is null ? TextBlock(UI.Money(account.ConsumptionUsd)).FontSize(21).SemiBold()
-                    .VAlign(VerticalAlignment.Center).Grid(column: 2) : null),
-            UI.UsageMeter(account, account.Key + "_Flyout_", compact: true),
-            UI.DailyConsumption(account, compact: true),
-            Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
-                UI.Copy(account.Freshness).FontSize(12).VAlign(VerticalAlignment.Center).Grid(column: 0),
-                Button("Details", () => Session.ViewUsage(account.Key)).AutomationName($"Usage details for {account.Login}")
-                    .AutomationId(account.Key + "_ViewUsage").Grid(column: 1))
-        )).Padding(12).AutomationId(account.Key + "_FlyoutAccount").WithKey(account.Key);
+                VStack(2, (TextBlock(account.Name).SemiBold() with { TextTrimming = TextTrimming.CharacterEllipsis })
+                        .ToolTip(account.Name),
+                    UI.Copy(account.Host).FontSize(12)).Grid(column: 1),
+                !expanded || account.ActualUsage is null
+                    ? TextBlock(UI.Money(account.ConsumptionUsd)).FontSize(21).SemiBold()
+                        .VAlign(VerticalAlignment.Center).AutomationId(key + "_FlyoutAmount").Grid(column: 2) : null,
+                Button(Icon(FontIcon(expanded ? "\uE70E" : "\uE70D", "Segoe Fluent Icons", 12)),
+                        () => Session.ToggleFlyoutAccount(key))
+                    .Width(32).Height(32).Padding(0).Margin(8, 0, 0, 0).VAlign(VerticalAlignment.Center)
+                    .AutomationName(toggleLabel).ToolTip(expanded ? "Show less" : "Show details")
+                    .AutomationId(key + "_FlyoutToggle").Grid(column: 3)))
+                // A transparent fill makes the whole header a mouse/touch target; the chevron stays the keyboard control.
+                .Background(Theme.Ref("SubtleFillColorTransparentBrush"))
+                .OnMount(header => header.Tapped += (_, e) =>
+                {
+                    if (WithinButton(e.OriginalSource as DependencyObject, header)) return;
+                    e.Handled = true;
+                    Session.ToggleFlyoutAccount(key);
+                })
+                .AutomationId(key + "_FlyoutHeader"),
+            expanded ? UI.UsageMeter(account, key + "_Flyout_", compact: true)
+                : UI.UsageSummary(account, key + "_Flyout_", Session.Controller.Settings.ShowUnderPaceBadge),
+            expanded ? UI.DailyConsumption(account, compact: true) : null,
+            expanded
+                ? Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                    UI.Copy(account.Freshness).FontSize(12).VAlign(VerticalAlignment.Center).Grid(column: 0),
+                    HStack(8,
+                        Button("Show less", () => Session.ToggleFlyoutAccount(key))
+                            .AutomationName($"Collapse usage for {account.Login}").AutomationId(key + "_FlyoutShowLess"),
+                        Button("Details", () => Session.ViewUsage(key)).AutomationName($"Usage details for {account.Login}")
+                            .AutomationId(key + "_ViewUsage")).Grid(column: 1))
+                : account.Freshness != "Fresh" ? UI.Copy(account.Freshness).FontSize(12) : null
+        )).Padding(12).AutomationId(key + "_FlyoutAccount").WithKey(key);
+    }
+    private static bool WithinButton(DependencyObject? source, DependencyObject root)
+    {
+        for (var node = source; node is not null && !ReferenceEquals(node, root); node = VisualTreeHelper.GetParent(node))
+            if (node is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) return true;
+        return false;
+    }
     private static string LastUpdated(DashboardView model)
     {
         var updates = model.Accounts.Where(a => a.UpdatedAt.HasValue).Select(a => a.UpdatedAt!.Value).ToArray();
@@ -598,6 +705,32 @@ internal sealed class SettingsComponent(AppSession session) : SessionComponent(s
             TrayPreview(),
             UI.Copy("\u221e means unlimited; ! means a partial roll-up; ? means unavailable. Mixed roll-ups show only finite limits. Numbers are rounded; <1 means below 1% and 999+ means above 999%. Hover for details.").FontSize(12),
             UI.Copy("A neutral icon remains when nothing is selected. Windows controls which icons appear in the notification area or its overflow.").FontSize(12)
+        )),
+        Card(VStack(12,
+            TextBlock("Popup and pace").SemiBold(),
+            UI.Copy("Pace compares usage so far with your budget or API limit spread evenly across the UTC calendar month."),
+            TextBlock("Account cards start"),
+            ComboBox(["Collapsed", "Expanded"], Session.ExpandPopupCards ? 1 : 0,
+                index => { if (index >= 0) { Session.ExpandPopupCards = index == 1; Session.Notify(); } })
+                .AutomationName("Popup account cards start").AutomationId("ExpandPopupCards").IsEnabled(!Session.Busy),
+            TextBlock("Show spending pace"),
+            ToggleSwitch(Session.ShowPace, value => { Session.ShowPace = value; Session.Notify(); })
+                .AutomationName("Show spending pace").AutomationId("ShowPace").IsEnabled(!Session.Busy),
+            TextBlock("Count as on pace within"),
+            ComboBox(SpendPace.TolerancePercentChoices.Select(p => $"{p}% of today's pace").ToArray(),
+                SpendPace.TolerancePercentChoices.ToList().IndexOf(Session.PaceTolerancePercent),
+                index =>
+                {
+                    if (index < 0) return;
+                    Session.PaceTolerancePercent = SpendPace.TolerancePercentChoices[index];
+                    Session.Notify();
+                })
+                .AutomationName("On-pace tolerance").AutomationId("PaceTolerancePercent").IsEnabled(Session.ShowPace && !Session.Busy),
+            TextBlock("Badge when under pace"),
+            ToggleSwitch(Session.ShowUnderPaceBadge, value => { Session.ShowUnderPaceBadge = value; Session.Notify(); })
+                .AutomationName("Show a badge when under pace").AutomationId("ShowUnderPaceBadge")
+                .IsEnabled(Session.ShowPace && !Session.Busy),
+            UI.Copy("By default, collapsed cards only show a badge when you're on or over pace.").FontSize(12)
         )),
         Button("Open data folder", () => Session.OpenLink(Session.Controller.DataDirectory, owner))
             .HAlign(HorizontalAlignment.Left),

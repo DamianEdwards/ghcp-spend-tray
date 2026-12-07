@@ -27,6 +27,9 @@ struct SettingsData: Codable {
     var trayMode: TrayDisplayMode = .rollUp
     var excludedTrayAccounts: [String]?
     var trackedTelemetryEnabled: Bool = true
+    // Optional so payloads from before pace settings existed still decode; nil means the shared defaults.
+    var showPace: Bool?
+    var paceTolerancePercent: Int?
 }
 
 struct Dashboard: Decodable {
@@ -58,6 +61,7 @@ struct AccountData: Decodable, Identifiable {
     let forecast: UsageForecastData?
     let actualUsage: UsagePositionData?
     var customBudgetUsd: Decimal? = nil
+    var pace: SpendPaceData? = nil
 
     var targetLabel: String { customBudgetUsd == nil ? "API limit" : "custom budget" }
     var trackingTargetLabel: String { customBudgetUsd == nil ? "API limit" : "budget" }
@@ -91,6 +95,50 @@ struct UsagePositionData: Decodable {
 
 enum ForecastBand: Int, Decodable {
     case under, near, over
+}
+
+enum PaceStatus: Int, Decodable {
+    case under, onPace, over
+}
+
+struct SpendPaceData: Decodable {
+    let status: PaceStatus
+    let expectedFraction: Double
+    let expectedUsd: Decimal
+    let differenceUsd: Decimal
+    let resetAtUtc: String
+    let targetReachedAtUtc: String?
+    let targetReached: Bool
+
+    private func shortDate(_ text: String?) -> String {
+        dateValue(text)?.formatted(.dateTime.month(.abbreviated).day()) ?? "Unavailable"
+    }
+
+    func summary(customBudget: Bool) -> String {
+        let target = customBudget ? "budget" : "limit"
+        switch status {
+        case .under: return "Under pace · \(estimatedMoney(-differenceUsd)) below"
+        case .onPace: return "On pace"
+        case .over:
+            if targetReached { return "Over pace · \(target) reached" }
+            if let reached = targetReachedAtUtc { return "Over pace · hits \(target) ~\(shortDate(reached))" }
+            return "Over pace"
+        }
+    }
+
+    func description(customBudget: Bool) -> String {
+        let target = customBudget ? "custom budget" : "limit"
+        let outlook: String
+        if targetReached {
+            outlook = "You have already reached your \(target)."
+        } else if let reached = dateValue(targetReachedAtUtc) {
+            outlook = "At your month-to-date rate, you will reach your \(target) around \(reached.formatted(date: .abbreviated, time: .shortened))."
+        } else {
+            outlook = "At your month-to-date rate, you will stay within your \(target) until it resets \(utcDateText(resetAtUtc))."
+        }
+        let magnitude = differenceUsd < 0 ? -differenceUsd : differenceUsd
+        return "Spending evenly, you would have used about \(money(expectedUsd)) by now (\(percentageText(Decimal(expectedFraction * 100))) of the month). You are \(money(magnitude)) \(differenceUsd < 0 ? "under" : "over") that pace. \(outlook)"
+    }
 }
 
 struct EnterpriseConsumptionData: Decodable {
@@ -270,6 +318,8 @@ struct GlobalDraft: Equatable {
     var trayStyle: TrayIconStyle = .pie
     var trayMode: TrayDisplayMode = .rollUp
     var excludedAccounts = Set<String>()
+    var showPace = true
+    var paceTolerancePercent = 5
 
     init() {}
     init(_ settings: SettingsData) {
@@ -282,6 +332,8 @@ struct GlobalDraft: Equatable {
         trayStyle = settings.trayStyle
         trayMode = settings.trayMode
         excludedAccounts = Set(settings.excludedTrayAccounts ?? [])
+        showPace = settings.showPace ?? true
+        paceTolerancePercent = settings.paceTolerancePercent ?? 5
     }
 }
 

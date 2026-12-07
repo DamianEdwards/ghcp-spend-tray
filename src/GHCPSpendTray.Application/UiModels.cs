@@ -12,7 +12,7 @@ public sealed record AccountView(string Key, string Name, string Login, string H
     decimal? Percent,
     decimal? ConsumptionUsd = null, decimal? AllocationUsd = null, string Freshness = "", DateTimeOffset? UpdatedAt = null,
     string? AvatarUrl = null, PeriodEstimate? PeriodEstimate = null, EnterpriseConsumptionView? EnterpriseConsumption = null,
-    decimal? CustomBudgetUsd = null)
+    decimal? CustomBudgetUsd = null, SpendPace? Pace = null)
 {
     public UsagePosition? ActualUsage => Percent is null ? null :
         UsagePosition.Create(ConsumptionUsd, CustomBudgetUsd ?? AllocationUsd);
@@ -26,7 +26,9 @@ public sealed record SettingsView(int PollMinutes, string Thresholds, bool Notif
     decimal? SpendIncrementUsd = null, bool CanChangeStartup = false,
     string StartupDescription = "Unavailable in isolated portable mode.",
     TrayIconStyle TrayStyle = TrayIconStyle.Pie, TrayDisplayMode TrayMode = TrayDisplayMode.RollUp,
-    string[]? ExcludedTrayAccounts = null, bool TrackedTelemetryEnabled = true);
+    string[]? ExcludedTrayAccounts = null, bool TrackedTelemetryEnabled = true,
+    bool ShowPace = true, int PaceTolerancePercent = SpendPace.DefaultTolerancePercent,
+    bool ExpandPopupCards = false, bool ShowUnderPaceBadge = false);
 public sealed record NotificationView(string? AccountKey, string Title, string Message,
     decimal? PercentConsumed = null, decimal? SpendMilestoneUsd = null);
 public sealed record DevicePrompt(string Code, Uri VerificationUri, DateTimeOffset Expires)

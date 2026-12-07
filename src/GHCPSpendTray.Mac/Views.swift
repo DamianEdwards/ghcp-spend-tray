@@ -64,8 +64,14 @@ struct AccountRow: View {
                         .accessibilityLabel("\(account.targetLabel) consumed")
                         .accessibilityValue("\(decimalText(percent)) percent")
                 }
-                Text(account.usageCaption)
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(account.usageCaption)
+                        .font(.caption).foregroundStyle(.secondary)
+                    if account.actualUsage != nil, let pace = account.pace {
+                        Spacer(minLength: 12)
+                        PaceIndicator(account: account, pace: pace)
+                    }
+                }
             } else {
                 Text(account.allocationSummary)
                     .font(.caption).foregroundStyle(.secondary)
@@ -78,6 +84,25 @@ struct AccountRow: View {
             if let message = account.details.message { Text(message).font(.caption).foregroundStyle(.orange) }
         }
         .padding(.vertical, 5)
+    }
+}
+
+struct PaceIndicator: View {
+    let account: AccountData
+    let pace: SpendPaceData
+    private var color: Color { pace.status != .over ? .green : pace.targetReached ? .red : .orange }
+    var body: some View {
+        let customBudget = account.customBudgetUsd != nil
+        HStack(spacing: 4) {
+            Image(systemName: pace.status == .over ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(color)
+            Text(pace.summary(customBudget: customBudget)).fontWeight(.semibold)
+        }
+        .font(.caption).lineLimit(1)
+        .help(pace.description(customBudget: customBudget))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(pace.summary(customBudget: customBudget)). \(pace.description(customBudget: customBudget))")
+        .accessibilityIdentifier("Pace")
     }
 }
 
@@ -186,6 +211,11 @@ struct AccountUsageTrack: View {
                 }
                 line(CGPoint(x: 2, y: 9), CGPoint(x: size.width - 2, y: 9),
                      color: .secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1))
+                if let pace = account.pace {
+                    let paceX = 2 + CGFloat(min(max(pace.expectedFraction, 0), 1)) * width
+                    line(CGPoint(x: paceX, y: 3), CGPoint(x: paceX, y: 15),
+                         color: .secondary, style: StrokeStyle(lineWidth: 2))
+                }
                 line(CGPoint(x: 2, y: 9), CGPoint(x: actualX, y: 9),
                      color: .accentColor, style: StrokeStyle(lineWidth: 4))
                 if let forecast = account.forecast {
@@ -822,6 +852,17 @@ struct PreferencesView: View {
                     Text("Share telemetry including app usage data and error reports to help the developer improve this application.")
                         .font(.caption).foregroundStyle(.secondary)
                     Link("Privacy Policy", destination: URL(string: "https://github.com/DamianEdwards/ghcp-spend-tray/blob/main/PRIVACY.md")!)
+                }
+                Section("Pace") {
+                    Toggle("Show spending pace", isOn: $model.globalDraft.showPace)
+                        .accessibilityIdentifier("ShowPace")
+                    Picker("Count as on pace within", selection: $model.globalDraft.paceTolerancePercent) {
+                        ForEach([5, 10, 15, 20], id: \.self) { Text("\($0)% of today's pace").tag($0) }
+                    }
+                    .disabled(!model.globalDraft.showPace)
+                    .accessibilityIdentifier("PaceTolerancePercent")
+                    Text("Pace compares usage so far with your budget or API limit spread evenly across the UTC calendar month.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Menu Bar") {
                     Text("Show fresh usage against custom budgets or API limits independently of dollar totals. New accounts are included by default.")

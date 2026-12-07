@@ -572,6 +572,8 @@ final class AppModel: ObservableObject {
                     value.trayStyle = globalDraft.trayStyle
                     value.trayMode = globalDraft.trayMode
                     value.excludedTrayAccounts = globalDraft.excludedAccounts.sorted()
+                    value.showPace = globalDraft.showPace
+                    value.paceTolerancePercent = globalDraft.paceTolerancePercent
                 } else {
                     value.notifications = globalDraft.notifications
                     value.thresholds = globalDraft.thresholds

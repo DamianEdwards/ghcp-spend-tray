@@ -152,6 +152,15 @@ enum ModelTests {
         try check(roundTrip.trayStyle == .percentage && roundTrip.trayMode == .perAccount &&
                   roundTrip.excludedTrayAccounts == ["github.com:1"] && !roundTrip.trackedTelemetryEnabled,
                   "Tray options and telemetry opt-out retain the generated C# contract.")
+        let legacyDraft = GlobalDraft(settings)
+        try check(settings.showPace == nil && legacyDraft.showPace && legacyDraft.paceTolerancePercent == 5,
+                  "Settings without pace fields decode and use the shared pace defaults.")
+        var paced = settings
+        paced.showPace = false
+        paced.paceTolerancePercent = 15
+        let pacedRoundTrip = try JSONDecoder().decode(SettingsData.self, from: JSONEncoder().encode(paced))
+        try check(pacedRoundTrip.showPace == false && pacedRoundTrip.paceTolerancePercent == 15,
+                  "Pace settings round-trip through the generated C# contract.")
         let unlimited = try JSONDecoder().decode(TrayIndicator.self, from: Data("""
         {"name":"Synthetic","includedAccounts":1,"selectedAccounts":1,"details":"Unlimited allocation",
          "tooltip":"Unlimited allocation | 1/1 included","isPartial":false,"isOverAllocation":false,

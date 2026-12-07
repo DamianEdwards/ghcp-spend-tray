@@ -121,7 +121,10 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
                         State: EnterpriseSetupState.Connected) : null,
                 CustomBudgetUsd = accounts[i].CustomBudgetUsd,
                 AllocationUsd = accounts[i].CustomBudgetUsd ?? account.AllocationUsd,
-                Percent = UsageBudget.Percentage(accounts[i], states[i].Snapshot!)
+                Percent = UsageBudget.Percentage(accounts[i], states[i].Snapshot!),
+                Pace = !Settings.ShowPace ? null :
+                    (usageStates ? UsageStatePace(account.Key, states[i], now, Settings.PaceTolerancePercent) : null) ??
+                    SpendPace.Create(states[i], now, TimeSpan.FromMinutes(Settings.PollMinutes), Settings.PaceTolerancePercent)
             }).ToArray(),
             Tray = TrayUsage.Create(new()
             {
@@ -142,6 +145,19 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
         return RefreshAsync();
     }
     public Task RefreshAccountAsync(string accountKey) => RefreshAsync(accountKey);
+    // Fixed points in the month so usage-state samples show each pace outcome regardless of today's date.
+    private static readonly double[] UsageStatePaceFractions = [0.6, 0.65, 0.5, 0.8, 0.9, 0.35, 0.5, 0];
+    private static SpendPace? UsageStatePace(string key, AccountState state, DateTimeOffset now, int tolerancePercent)
+    {
+        if (!key.StartsWith("github.com:", StringComparison.Ordinal) ||
+            !int.TryParse(key["github.com:".Length..], CultureInfo.InvariantCulture, out int id) ||
+            id < 1 || id > UsageStatePaceFractions.Length ||
+            UsageBudget.Allocation(state.Account, state.Snapshot!) is not { } target) return null;
+        var start = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        var reset = start.AddMonths(1);
+        var observed = start.AddTicks((long)((reset - start).Ticks * UsageStatePaceFractions[id - 1]));
+        return SpendPace.Create(state.Snapshot!.ConsumptionUsd, target, start, reset, observed, tolerancePercent);
+    }
     private static List<AccountView> UsageStateExamples(DateTimeOffset now)
     {
         var start = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
@@ -196,6 +212,8 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
             _verificationSettings = next;
             _telemetry?.Configure(next.TrackedTelemetryEnabled, next.TelemetryId!.Value);
         }
+        try { SpendPace.ValidateTolerance(settings.PaceTolerancePercent); }
+        catch (ArgumentException ex) { throw new AppOperationException(ex.Message); }
         Settings = settings with { Startup = false };
         await RefreshAsync();
     }

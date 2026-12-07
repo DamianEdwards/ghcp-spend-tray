@@ -14,6 +14,50 @@ public static class PeriodEstimates
         DailyConsumption? dailyConsumption = null)
     {
         if (!state.Account.ShowPeriodEstimate) return null;
+        var estimate = Window(state, now, freshness);
+        if (estimate.UnavailableReason is not null) return estimate;
+        var snapshot = state.Snapshot!;
+        DateTimeOffset start = estimate.PeriodStartUtc!.Value, reset = estimate.ResetAtUtc!.Value,
+            observed = estimate.ObservedAtUtc!.Value;
+        long elapsedTicks = (observed - start).Ticks;
+        if (elapsedTicks < TimeSpan.TicksPerDay)
+            return estimate with { UnavailableReason = "At least 24 hours of this period must elapse." };
+        try
+        {
+            decimal elapsedDays = (decimal)elapsedTicks / TimeSpan.TicksPerDay;
+            decimal periodDays = (decimal)(reset - start).Ticks / TimeSpan.TicksPerDay;
+            decimal daily = snapshot.ConsumptionUsd / elapsedDays;
+            decimal projected;
+            if (RecentAverage(dailyConsumption, snapshot, start, observed, now, freshness) is { } recent)
+            {
+                daily = recent.Average;
+                decimal remainingDays = (decimal)(reset - observed).Ticks / TimeSpan.TicksPerDay;
+                projected = snapshot.ConsumptionUsd + daily * remainingDays;
+                estimate = estimate with
+                {
+                    AverageStartDate = recent.Start, AverageEndDate = recent.End, ReportedDayCount = recent.Count
+                };
+            }
+            else projected = snapshot.ConsumptionUsd * periodDays / elapsedDays;
+            decimal? allocation = UsageBudget.Allocation(state.Account, snapshot);
+            decimal? over = allocation is > 0
+                ? Math.Max(0, projected - allocation.Value) : null;
+            return estimate with
+            {
+                EstimatedConsumptionUsd = projected, AverageDailyConsumptionUsd = daily,
+                OverAllocationUsd = over, IsEarly = elapsedTicks < 3 * TimeSpan.TicksPerDay
+            };
+        }
+        catch (OverflowException)
+        {
+            return estimate with { UnavailableReason = "Estimate exceeds the supported amount range." };
+        }
+    }
+
+    // Validates a fresh, current UTC calendar-month observation. On success, the period
+    // start, reset, and observation times are set and UnavailableReason is null.
+    internal static PeriodEstimate Window(AccountState state, DateTimeOffset now, TimeSpan freshness)
+    {
         if (state.Snapshot is not { } snapshot)
             return new(UnavailableReason: "Awaiting consumption data.");
         try { snapshot.Validate(); }
@@ -51,39 +95,7 @@ public static class PeriodEstimates
             return estimate with { UnavailableReason = "Usage observation time is outside the supported period." };
         if (now - observed > freshness)
             return estimate with { UnavailableReason = "Consumption observation is stale." };
-        long elapsedTicks = (observed - start).Ticks;
-        if (elapsedTicks < TimeSpan.TicksPerDay)
-            return estimate with { UnavailableReason = "At least 24 hours of this period must elapse." };
-        try
-        {
-            decimal elapsedDays = (decimal)elapsedTicks / TimeSpan.TicksPerDay;
-            decimal periodDays = (decimal)(reset - start).Ticks / TimeSpan.TicksPerDay;
-            decimal daily = snapshot.ConsumptionUsd / elapsedDays;
-            decimal projected;
-            if (RecentAverage(dailyConsumption, snapshot, start, observed, now, freshness) is { } recent)
-            {
-                daily = recent.Average;
-                decimal remainingDays = (decimal)(reset - observed).Ticks / TimeSpan.TicksPerDay;
-                projected = snapshot.ConsumptionUsd + daily * remainingDays;
-                estimate = estimate with
-                {
-                    AverageStartDate = recent.Start, AverageEndDate = recent.End, ReportedDayCount = recent.Count
-                };
-            }
-            else projected = snapshot.ConsumptionUsd * periodDays / elapsedDays;
-            decimal? allocation = UsageBudget.Allocation(state.Account, snapshot);
-            decimal? over = allocation is > 0
-                ? Math.Max(0, projected - allocation.Value) : null;
-            return estimate with
-            {
-                EstimatedConsumptionUsd = projected, AverageDailyConsumptionUsd = daily,
-                OverAllocationUsd = over, IsEarly = elapsedTicks < 3 * TimeSpan.TicksPerDay
-            };
-        }
-        catch (OverflowException)
-        {
-            return estimate with { UnavailableReason = "Estimate exceeds the supported amount range." };
-        }
+        return estimate;
     }
 
     private static (decimal Average, string Start, string End, int Count)? RecentAverage(

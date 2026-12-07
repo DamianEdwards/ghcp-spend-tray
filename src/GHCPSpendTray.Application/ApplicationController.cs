@@ -72,7 +72,8 @@ public class ApplicationController : IApplicationController, INotificationSink
         _settings.SpendIncrementUsd, _startup?.CanChange ?? false,
         Portable ? "Unavailable in isolated portable mode." : _startup?.Description ?? "Loading login startup settings...",
         _settings.TrayStyle, _settings.TrayMode, _settings.Accounts.Where(a => a.ExcludeFromTray).Select(a => a.Key).ToArray(),
-        _settings.TrackedTelemetryEnabled);
+        _settings.TrackedTelemetryEnabled, _settings.ShowPace, _settings.PaceTolerancePercent,
+        _settings.ExpandPopupCards, _settings.ShowUnderPaceBadge);
 
     public Task InitializeAsync()
     {
@@ -352,6 +353,10 @@ public class ApplicationController : IApplicationController, INotificationSink
                 SpendIncrementUsd = settings.SpendIncrementUsd,
                 TrayStyle = settings.TrayStyle,
                 TrayMode = settings.TrayMode,
+                ShowPace = settings.ShowPace,
+                PaceTolerancePercent = settings.PaceTolerancePercent,
+                ExpandPopupCards = settings.ExpandPopupCards,
+                ShowUnderPaceBadge = settings.ShowUnderPaceBadge,
                 Accounts = _settings.Accounts.Select(a => a with
                 {
                     ExcludeFromTray = settings.ExcludedTrayAccounts?.Contains(a.Key, StringComparer.Ordinal) == true
@@ -733,7 +738,9 @@ public class ApplicationController : IApplicationController, INotificationSink
                         visibleStatus, snapshot?.FetchedAtUtc,
                         avatar ?? AccountAvatar.Resolve(state.Account),
                         PeriodEstimates.Create(state, now, TimeSpan.FromMinutes(_settings.PollIntervalMinutes), estimateReports),
-                        enterprise, state.Account.CustomBudgetUsd));
+                        enterprise, state.Account.CustomBudgetUsd,
+                        _settings.ShowPace ? SpendPace.Create(state, now,
+                            TimeSpan.FromMinutes(_settings.PollIntervalMinutes), _settings.PaceTolerancePercent) : null));
                 }
                 var qualification = total.IsComplete ? "" : total.IsLastKnown ? "Last-known / partial " : "Partial ";
                 var amount = total.IncludedAccounts == 0 ? "unavailable" : Money(total.ConsumptionUsd);

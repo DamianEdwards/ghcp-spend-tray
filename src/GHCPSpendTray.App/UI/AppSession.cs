@@ -58,6 +58,16 @@ internal sealed class AppSession : IDisposable
     internal bool ConfirmRemove { get; set; }
     internal bool ShowAdvancedDetails { get; set; }
     internal HashSet<string> ExpandedUsageAccounts { get; } = new(StringComparer.Ordinal);
+    // Flyout cards start collapsed; keys listed here are toggled away from that default.
+    internal HashSet<string> ToggledFlyoutAccounts { get; } = new(StringComparer.Ordinal);
+    internal bool FlyoutDetailsByDefault { get; set; }
+    internal bool IsFlyoutExpanded(string key) =>
+        (FlyoutDetailsByDefault || Controller.Settings.ExpandPopupCards) != ToggledFlyoutAccounts.Contains(key);
+    internal void ToggleFlyoutAccount(string key)
+    {
+        if (!ToggledFlyoutAccounts.Remove(key)) ToggledFlyoutAccounts.Add(key);
+        Notify();
+    }
     internal DevicePrompt? Prompt { get; private set; }
     internal string Host { get; set; } = "github.com";
     internal bool CustomHost { get; private set; }
@@ -69,6 +79,10 @@ internal sealed class AppSession : IDisposable
     internal string Increment { get; set; } = "";
     internal bool Notifications { get; set; } = true;
     internal bool TrackedTelemetryEnabled { get; set; } = true;
+    internal bool ShowPace { get; set; } = true;
+    internal int PaceTolerancePercent { get; set; } = SpendPace.DefaultTolerancePercent;
+    internal bool ExpandPopupCards { get; set; }
+    internal bool ShowUnderPaceBadge { get; set; }
     internal bool Startup { get; set; }
     internal TrayIconStyle TrayStyle { get; set; }
     internal TrayDisplayMode TrayMode { get; set; }
@@ -93,13 +107,15 @@ internal sealed class AppSession : IDisposable
     private bool HasGlobalChanges => _savedGlobal is not null && CurrentGlobalDraft() != _savedGlobal;
 
     private GlobalDraft CurrentGlobalDraft() => new(PollMinutes, Thresholds, Increment, Notifications, Startup,
-        TrayStyle, TrayMode, string.Join("\n", ExcludedTrayAccounts.Order(StringComparer.Ordinal)), TrackedTelemetryEnabled);
+        TrayStyle, TrayMode, string.Join("\n", ExcludedTrayAccounts.Order(StringComparer.Ordinal)), TrackedTelemetryEnabled,
+        ShowPace, PaceTolerancePercent, ExpandPopupCards, ShowUnderPaceBadge);
     private AccountDraft CurrentAccountDraft() => new(SelectedAccount, DisplayName, AccountThresholds,
         InheritIncrement, InheritIncrement ? "" : AccountIncrement, ShowPeriodEstimate,
         UseCustomBudget, UseCustomBudget ? CustomBudget : "");
 
     private sealed record GlobalDraft(string PollMinutes, string Thresholds, string Increment, bool Notifications,
-        bool Startup, TrayIconStyle TrayStyle, TrayDisplayMode TrayMode, string ExcludedAccounts, bool TrackedTelemetryEnabled);
+        bool Startup, TrayIconStyle TrayStyle, TrayDisplayMode TrayMode, string ExcludedAccounts, bool TrackedTelemetryEnabled,
+        bool ShowPace, int PaceTolerancePercent, bool ExpandPopupCards, bool ShowUnderPaceBadge);
     private sealed record AccountDraft(string? Key, string DisplayName, string Thresholds, bool InheritIncrement,
         string Increment, bool ShowPeriodEstimate, bool UseCustomBudget, string Budget);
 
@@ -247,6 +263,8 @@ internal sealed class AppSession : IDisposable
         Notifications = settings.Notifications; Startup = settings.Startup;
         TrackedTelemetryEnabled = settings.TrackedTelemetryEnabled;
         TrayStyle = settings.TrayStyle; TrayMode = settings.TrayMode;
+        ShowPace = settings.ShowPace; PaceTolerancePercent = settings.PaceTolerancePercent;
+        ExpandPopupCards = settings.ExpandPopupCards; ShowUnderPaceBadge = settings.ShowUnderPaceBadge;
         ExcludedTrayAccounts.Clear();
         ExcludedTrayAccounts.UnionWith(settings.ExcludedTrayAccounts ?? []);
         _savedGlobal = CurrentGlobalDraft();
@@ -390,9 +408,16 @@ internal sealed class AppSession : IDisposable
         decimal? increment = ParseAmount(Increment);
         var next = new SettingsView(minutes, Thresholds, Notifications, Startup, increment,
             TrayStyle: TrayStyle, TrayMode: TrayMode, ExcludedTrayAccounts: ExcludedTrayAccounts.ToArray(),
-            TrackedTelemetryEnabled: TrackedTelemetryEnabled);
+            TrackedTelemetryEnabled: TrackedTelemetryEnabled, ShowPace: ShowPace, PaceTolerancePercent: PaceTolerancePercent,
+            ExpandPopupCards: ExpandPopupCards, ShowUnderPaceBadge: ShowUnderPaceBadge);
+        bool cardDefaultChanged = ExpandPopupCards != Controller.Settings.ExpandPopupCards;
         Run(() => Controller.SaveSettingsAsync(next),
-            () => { ReloadSettings(); Notice = "Settings saved."; continuation?.Invoke(); }, saving: true);
+            () =>
+            {
+                // A new default applies to every card rather than inverting earlier per-card toggles.
+                if (cardDefaultChanged) ToggledFlyoutAccounts.Clear();
+                ReloadSettings(); Notice = "Settings saved."; continuation?.Invoke();
+            }, saving: true);
     }
     internal void SaveAccount() => SaveAccount(null);
     private void SaveAccount(Action? continuation)

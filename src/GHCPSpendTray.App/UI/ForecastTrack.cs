@@ -103,6 +103,19 @@ internal sealed class ForecastTrack
         Add(targetColumn, _prefix + "TrackingTarget");
         Add(new Line { X1 = 2, X2 = width - 2, Y1 = lineY, Y2 = lineY, Stroke = foreground, StrokeThickness = 1, Opacity = 0.4 },
             _prefix + "UsageBaseline");
+        if (_account.Pace is { } pace)
+        {
+            double paceX = 2 + Math.Clamp(pace.ExpectedFraction, 0, 1) * trackWidth;
+            var paceTick = new Line
+            {
+                X1 = paceX, X2 = paceX, Y1 = lineY - 6, Y2 = lineY + 6, StrokeThickness = 2,
+                Stroke = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            };
+            string paceDescription = UI.PaceDescription(pace, _account.CustomBudgetUsd is not null);
+            ToolTipService.SetToolTip(paceTick, paceDescription);
+            AutomationProperties.SetName(paceTick, "Today's on-pace spend. " + paceDescription);
+            Add(paceTick, _prefix + "PaceMarker");
+        }
         Add(new Line { X1 = 2, X2 = actualX, Y1 = lineY, Y2 = lineY, Stroke = accent, StrokeThickness = 4 },
             _prefix + "ActualUsageLine");
         var actualMarker = new Line

@@ -75,7 +75,7 @@ Replace `--demo` with one of these modes:
 |---|---|
 | `--demo-empty` | No accounts. On Mac, **Add Example Account** adds in-memory examples to review popup resizing. |
 | `--demo-unlimited` | One unlimited account with an infinity indicator. |
-| `--demo-usage-states` | Eight labeled examples: under/near/over forecasts, near/over actual usage, estimate off, estimate unavailable, and unlimited. Forecast amounts are fixed synthetic illustrations, not live projections. |
+| `--demo-usage-states` | Eight labeled examples: under/near/over forecasts, near/over actual usage, estimate off, estimate unavailable, and unlimited. Forecast amounts are fixed synthetic illustrations, not live projections. Pace badges use fixed points in the month, so the samples show under, on, and over pace on any date. |
 
 For smoke checks, packaged startup coverage, and limitations, see
 [validation](VALIDATION.md). Per-change results belong in PR descriptions

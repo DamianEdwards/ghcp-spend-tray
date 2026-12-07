@@ -9,7 +9,7 @@ your own budgets, and spot when you're on course to go over them.
 
 [Install](#install) &middot; [Add accounts](#add-your-accounts) &middot;
 [Set budgets](#set-your-own-budget) &middot; [Read your usage](#understand-your-usage-at-a-glance) &middot;
-[Updates](#keep-the-app-up-to-date)
+[Check your pace](#check-whether-youre-on-pace) &middot; [Updates](#keep-the-app-up-to-date)
 
 <p>
   <img src="docs/images/user-guide/windows-flyout.png" alt="Windows tray popup with actual usage, a custom budget, an end-of-period estimate, and a daily chart" width="310" align="top">
@@ -119,6 +119,41 @@ has its own status: accent below 95%, amber from 95% to below 100%, and red at
 Estimates need enough valid current-period data; **unavailable isn't zero**.
 Unlimited accounts have no percentage target unless you set a custom budget.
 [See unavailable/unlimited examples and how estimates work](docs/USER-GUIDE.md#estimates-and-unavailable-data).
+
+## Check whether you're on pace
+
+Each account in the Windows popup shows a compact card. When spending needs
+attention, a pace badge appears: **On pace** or **Over pace**; by default,
+accounts under pace show no badge. Pace compares what you've used
+so far with your budget or API limit spread evenly across the UTC calendar
+month; anything within 5% of that line counts as on pace. Hover the badge to
+see how far ahead you are and when you'd reach your target at your
+month-to-date rate. Pace doesn't need estimates.
+
+| Default: badges only when pace needs attention | With **Badge when under pace** turned on |
+|---|---|
+| <img src="docs/images/user-guide/pace-badges.png" alt="Collapsed popup cards: an under-pace account without a badge, then On pace and Over pace badges beside the usage percentage" width="320"> | <img src="docs/images/user-guide/pace-under-badge.png" alt="The same collapsed cards with an additional green Under pace badge on the first account" width="320"> |
+
+Select a card's header or chevron to expand the full meter, daily chart, and
+**Details**; select it again or choose **Show less** to collapse it.
+The short tick on the meter marks today's on-pace amount, and an over-pace
+account shows the date it would reach its target. On Mac, the same tick and
+pace summary appear beside the usage percentage. Pace appears after the first
+24 hours of the month and only for fresh, current-period usage with a target.
+
+<img src="docs/images/user-guide/pace-expanded.png" alt="Expanded card: $40.25 used of a $100 budget, a tick at today's on-pace amount past the used marker, Under pace about $20 below, and Show less and Details buttons" width="360">
+
+The **Usage** page in Settings shows the same tick and pace summary for every account.
+
+<img src="docs/images/user-guide/pace-usage-page.png" alt="Settings Usage page: $40.25 used of a $100 budget with the on-pace tick and Under pace, about $20 below" width="610">
+
+The **X** in the popup header closes it; the app keeps running in the tray.
+
+To change this, open **Settings > General** (**Settings > General > Pace** on
+Mac). You can turn pace off, widen the on-pace range to 10%, 15%, or 20%, and
+on Windows, start cards expanded or show a badge when you're under pace.
+
+<img src="docs/images/user-guide/pace-settings.png" alt="Popup and pace settings: account cards start collapsed, show spending pace on, count as on pace within 5 percent, and badge when under pace" width="610">
 
 ## Get alerts before you lose track
 

@@ -78,6 +78,31 @@ try
             "Usage showcase includes reconciled synthetic daily bars and connected-but-unavailable daily reports.");
         foreach (var state in preview.TrayStates!)
             state.Snapshot!.Validate();
+        Check(preview.Accounts.Take(7).Select(a => a.Pace?.Status).SequenceEqual(new PaceStatus?[]
+            {
+                PaceStatus.Under, PaceStatus.OnPace, PaceStatus.Over, PaceStatus.Over, PaceStatus.Over,
+                PaceStatus.OnPace, PaceStatus.Under
+            }) && preview.Accounts[4].Pace!.TargetReached && preview.Accounts[2].Pace!.TargetReachedAtUtc is not null &&
+            preview.Accounts[7].Pace is null,
+            "Usage showcase covers under, on and over pace independent of today's date, without pace for unlimited.");
+        var paceJson = JsonSerializer.Serialize(new[] { new BridgeEvent { Kind = "changed", Dashboard = preview } },
+            BridgeJsonContext.Default.BridgeEventArray);
+        using (var paceDocument = JsonDocument.Parse(paceJson))
+        {
+            var pace = paceDocument.RootElement[0].GetProperty("dashboard").GetProperty("accounts")[2].GetProperty("pace");
+            Check(pace.GetProperty("status").GetInt32() == (int)PaceStatus.Over &&
+                pace.GetProperty("expectedFraction").GetDouble() == 0.5 &&
+                pace.TryGetProperty("resetAtUtc", out _) && pace.TryGetProperty("targetReachedAtUtc", out _) &&
+                !pace.GetProperty("targetReached").GetBoolean(),
+                "Generated bridge JSON carries the numeric pace contract decoded by the Mac app.");
+        }
+        await demo.SaveSettingsAsync(demo.Settings with { PaceTolerancePercent = 20 });
+        Check(preview!.Accounts[3].Pace?.Status == PaceStatus.OnPace && preview.Accounts[2].Pace?.Status == PaceStatus.Over,
+            "A wider on-pace tolerance reclassifies accounts within it and keeps clearly fast accounts over pace.");
+        await demo.SaveSettingsAsync(demo.Settings with { ShowPace = false });
+        Check(preview!.Accounts.All(a => a.Pace is null), "Turning pace off removes it from every account.");
+        await Reject<AppOperationException>(() => demo.SaveSettingsAsync(demo.Settings with { PaceTolerancePercent = 7 }));
+        await demo.SaveSettingsAsync(demo.Settings with { ShowPace = true, PaceTolerancePercent = 5 });
         Check(preview.TrayStates!.All(state => preview.Accounts.Any(a => a.Key == state.Account.Key)) &&
             preview.Tray!.RollUp.IsPartial, "Showcase snapshots use the displayed account identities and retain unlimited exclusions.");
         string key = preview.Accounts[0].Key;
@@ -200,6 +225,20 @@ try
         });
         Check(dashboard?.Tray?.Icons.Count == 1 && dashboard.Tray.RollUp.Percent is null, "Excluding all accounts retains unavailable roll-up.");
         Check((await new JsonStore(root).LoadSettingsAsync()).Value.Accounts[0].ExcludeFromTray, "Tray exclusions persist.");
+        await controller.SaveSettingsAsync(controller.Settings with
+        {
+            ShowPace = false, PaceTolerancePercent = 15, ExpandPopupCards = true, ShowUnderPaceBadge = true
+        });
+        var paceSettings = (await new JsonStore(root).LoadSettingsAsync()).Value;
+        Check(dashboard!.Accounts.All(a => a.Pace is null) && controller.Settings is
+            { ShowPace: false, PaceTolerancePercent: 15, ExpandPopupCards: true, ShowUnderPaceBadge: true } &&
+            paceSettings is { ShowPace: false, PaceTolerancePercent: 15, ExpandPopupCards: true, ShowUnderPaceBadge: true },
+            "Pace and popup display settings persist, and turning pace off removes it from the dashboard.");
+        await Reject<AppOperationException>(() => controller.SaveSettingsAsync(controller.Settings with { PaceTolerancePercent = 7 }));
+        await controller.SaveSettingsAsync(controller.Settings with
+        {
+            ShowPace = true, PaceTolerancePercent = 5, ExpandPopupCards = false, ShowUnderPaceBadge = false
+        });
         Check(controller.AccountSettings("github.com:1").ShowPeriodEstimate, "Global settings saves preserve account estimates.");
         await controller.AddAsync("github.com", false, "github.com:1", _ => { }, () => { }, default);
         Check(controller.Settings.ExcludedTrayAccounts?.SequenceEqual(["github.com:1"]) == true, "Reconnect preserves tray exclusion.");

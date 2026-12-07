@@ -396,6 +396,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                       accounts[3].actualUsage?.band == .near, accounts[4].actualUsage?.band == .over,
                       accounts[5].periodEstimate == nil, accounts[6].periodEstimate?.unavailableReason != nil,
                       accounts[7].details.unlimited, model.settings?.startup == false,
+                      accounts.prefix(3).map({ $0.pace?.status }) == [.under, .onPace, .over],
+                      accounts[4].pace?.targetReached == true, accounts[7].pace == nil,
                       let button = statusItems["rollup"]?.button else {
                     throw AppError.message("The native usage showcase did not initialize its eight isolated states.")
                 }
