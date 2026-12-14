@@ -131,6 +131,12 @@ Unknown-limit and unlimited accounts can still use USD-increment alerts.
 Changing a budget rearms percentage alerts for the new target on the next
 successful refresh, without repeating already-notified dollar milestones.
 
+With Notifications enabled, the first successful refresh that confirms a new
+billing period sends one usage reset notification per account, even if the app
+missed reset day. The app uses GitHub's reported reset time or the UTC month
+boundary when GitHub doesn't report a reset. The first observation for an
+account establishes a baseline and does not send a reset notification.
+
 On Mac, **Notifications > macOS Permission** shows the current permission.
 Choose **Enable Notifications** to request it. If access was denied earlier,
 choose **Open Notification Settings**, enable **Allow Notifications**, and

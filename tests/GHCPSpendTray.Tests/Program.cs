@@ -29,6 +29,7 @@ internal static partial class Program
             await HttpTests();
             await PersistenceTests();
             await AlertTests();
+            await ResetAlertTests();
             await SpendIncrementTests();
             await SchedulerTests();
         }
@@ -951,13 +952,15 @@ internal static partial class Program
             await alerts.EvaluateAsync(Account, Sample(5500, 5000, Now.AddMinutes(3)), Settings(Account));
             Equal(2, sink.Alerts.Count); Equal(100m, sink.Alerts[1].HighestThreshold);
         });
-        await Test("new period rearms and old observation cannot roll it back", async () =>
+        await Test("new period coalesces reset with rearmed thresholds and rejects old observations", async () =>
         {
             JsonStore store = Store(); var sink = new Sink(); var alerts = new AlertService(store, sink);
             await alerts.EvaluateAsync(Account, Sample(), Settings(Account));
             await alerts.EvaluateAsync(Account, Sample(at: Now.AddMonths(1)), Settings(Account));
             await alerts.EvaluateAsync(Account, Sample(9000), Settings(Account));
             Equal(2, sink.Alerts.Count);
+            True(!sink.Alerts[0].UsageReset && sink.Alerts[1].UsageReset);
+            Equal(50m, sink.Alerts[1].HighestThreshold);
         });
         await Test("new threshold below existing usage alerts on next sample", async () =>
         {
@@ -987,12 +990,84 @@ internal static partial class Program
         await Test("ledger disk failure retries persistence without resubmission", async () =>
         {
             JsonStore store = Store(); var sink = new Sink(); var alerts = new AlertService(store, sink);
+            True(!await alerts.EvaluateAsync(Account, Sample(0), Settings(Account)));
             Directory.CreateDirectory(Path.Combine(store.RootPath, "state.json.new"));
             await ThrowsAsync<UnauthorizedAccessException>(() => alerts.EvaluateAsync(Account, Sample(), Settings(Account)));
             Directory.Delete(Path.Combine(store.RootPath, "state.json.new"));
             True(!await alerts.EvaluateAsync(Account, Sample(), Settings(Account)));
             Equal(1, sink.Alerts.Count);
             Equal(1, (await store.LoadAlertLedgerAsync()).Value.Accounts.Count);
+        });
+    }
+
+    private static async Task ResetAlertTests()
+    {
+        UsageSnapshot Reported(DateTimeOffset fetched, DateTimeOffset next, DateTimeOffset? source = null) =>
+            Sample(0, at: fetched) with
+            {
+                PeriodId = BillingPeriods.Resolve(fetched, next), ResetAtUtc = next, SourceTimestampUtc = source
+            };
+
+        await Test("reported reset ignores revisions, missing metadata and stale usage before confirming", async () =>
+        {
+            var store = Store(); var sink = new Sink(); var alerts = new AlertService(store, sink);
+            var settings = Settings(Account);
+            var boundary = Now.AddDays(4);
+            var revised = boundary.AddDays(1);
+            var next = revised.AddMonths(1);
+            True(!await alerts.EvaluateAsync(Account, Reported(Now, boundary), settings));
+            True(!await alerts.EvaluateAsync(Account, Reported(Now.AddDays(1), revised), settings));
+            True(!await alerts.EvaluateAsync(Account, Sample(0, at: boundary.AddHours(1)), settings));
+            True(!await alerts.EvaluateAsync(Account, Reported(revised.AddMinutes(1), next, revised.AddMinutes(-1)), settings));
+            True(await alerts.EvaluateAsync(Account, Reported(revised.AddDays(2), next, revised), settings));
+            True(sink.Alerts.Single().UsageReset);
+            Equal(0, sink.Alerts[0].ReachedThresholds.Length);
+            Equal(0, (await store.LoadAlertLedgerAsync()).Value.Accounts.Count);
+            var restart = new AlertService(new JsonStore(store.RootPath), sink);
+            True(!await restart.EvaluateAsync(Account, Reported(revised.AddDays(3), next), settings));
+            Equal(1, sink.Alerts.Count);
+        });
+
+        await Test("UTC fallback catches up after restart and isolates accounts", async () =>
+        {
+            var store = Store(); var sink = new Sink(); var alerts = new AlertService(store, sink);
+            var other = Account with { UserId = "43" };
+            var settings = Settings(Account, other);
+            True(!await alerts.EvaluateAsync(Account, Sample(0), settings));
+            var restart = new AlertService(new JsonStore(store.RootPath), sink);
+            var later = Now.AddMonths(3);
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later) with { SourceTimestampUtc = Now.AddMonths(1) }, settings));
+            True(!await restart.EvaluateAsync(other, Sample(0, at: later, account: other), settings));
+            True(await restart.EvaluateAsync(Account, Sample(0, at: later), settings));
+            True(sink.Alerts.Single() is { UsageReset: true } alert && alert.Account.Key == Account.Key);
+            await restart.RemoveAccountAsync(Account.Key);
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later.AddMonths(1)), settings));
+            True(await restart.EvaluateAsync(other, Sample(0, at: later.AddMonths(1), account: other), settings));
+        });
+
+        await Test("a rejected reset retries without duplicates and can be suppressed by the toggle", async () =>
+        {
+            var store = Store(); var sink = new Sink { Accept = false }; var alerts = new AlertService(store, sink);
+            var settings = Settings(Account);
+            var later = Now.AddMonths(1);
+            True(!await alerts.EvaluateAsync(Account, Sample(0), settings));
+            True(!await alerts.EvaluateAsync(Account, Sample(0, at: later), settings));
+            True(!await alerts.EvaluateAsync(Account, Sample(0, at: later.AddSeconds(1)), settings));
+            Equal(1, sink.Alerts.Count);
+            sink.Accept = true;
+            var restart = new AlertService(new JsonStore(store.RootPath), sink);
+            True(await restart.EvaluateAsync(Account, Sample(0, at: later.AddMinutes(1)), settings));
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later.AddMinutes(2)), settings));
+            Equal(2, sink.Alerts.Count);
+            True(sink.Alerts.All(alert => alert.UsageReset));
+            var disabled = settings with { NotificationsEnabled = false };
+            sink.Accept = false;
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later.AddMonths(1)), settings));
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later.AddMonths(1).AddMinutes(1)), disabled));
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later.AddMonths(2)), disabled));
+            sink.Accept = true;
+            True(!await restart.EvaluateAsync(Account, Sample(0, at: later.AddMonths(2).AddMinutes(1)), settings));
+            Equal(3, sink.Alerts.Count);
         });
     }
 
@@ -1099,6 +1174,7 @@ internal static partial class Program
                 CoreJsonContext.Default.AlertLedger)!;
             oldLedger.Validate();
             Equal(0m, oldLedger.Accounts[Account.Key].SubmittedSpendUsd);
+            Equal(0, oldLedger.Resets.Count);
         });
         await Test("disabled notifications and tiny decimal increment are exact", async () =>
         {
