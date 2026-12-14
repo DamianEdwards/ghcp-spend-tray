@@ -167,6 +167,15 @@ try
         }, 80m, [80m]));
         Check(notification is { PercentConsumed: 87.5m, SpendMilestoneUsd: null },
             "Artwork data uses current consumption rather than rounding down to the crossed allocation threshold.");
+        await controller.SubmitAsync(new UsageAlert(account, sample, 0, []) { UsageReset = true });
+        Check(notification is { AccountKey: "github.com:1", Title: "GHCPSpendTray usage reset" } &&
+            notification.Message.Contains("new billing period") && !notification.Message.Contains("consumed"),
+            "A reset-only notification identifies the account and does not claim a spend alert.");
+        await controller.SubmitAsync(new UsageAlert(account, sample, 100m, [100m], 20m) { UsageReset = true });
+        Check(notification is { Title: "GHCPSpendTray usage reset", SpendMilestoneUsd: 20m } &&
+            notification.Message.Contains("new billing period") && notification.Message.Contains("100%") &&
+            notification.Message.Contains("$20.00"),
+            "A combined reset notification preserves the threshold and spend milestone.");
         Check(credentials.Values.Count == 1, "Credentials are persisted through injected platform store.");
         Check(dashboard?.Tray?.RollUp.Percent == 105 && dashboard.Tray.RollUp.IsOverAllocation, "Shared dashboard includes truthful tray allocation.");
         handler.Unlimited = true;

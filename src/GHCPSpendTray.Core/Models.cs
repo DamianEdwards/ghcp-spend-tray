@@ -223,6 +223,9 @@ public static class CreditPolicy
 
 public static class BillingPeriods
 {
+    internal static DateTimeOffset CalendarStart(DateTimeOffset observedAt) =>
+        new(observedAt.UtcDateTime.Year, observedAt.UtcDateTime.Month, 1, 0, 0, 0, TimeSpan.Zero);
+
     public static string Resolve(DateTimeOffset fetchedAtUtc, DateTimeOffset? resetAtUtc) =>
         resetAtUtc is { } reset
             ? "reset:" + reset.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)

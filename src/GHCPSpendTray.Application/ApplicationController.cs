@@ -614,13 +614,17 @@ public class ApplicationController : IApplicationController, INotificationSink
     public async Task<bool> SubmitAsync(UsageAlert alert, CancellationToken cancellationToken = default)
     {
         var notify = _notify ?? throw new AppOperationException("The notification surface is not initialized.");
-        var message = $"{alert.Account.DisplayName ?? alert.Account.Login}: {Money(alert.Snapshot.ConsumptionUsd)} consumed.";
+        string name = alert.Account.DisplayName ?? alert.Account.Login;
+        string title = alert.UsageReset ? "GHCPSpendTray usage reset" : "GHCPSpendTray consumption alert";
+        string message = alert.UsageReset ? $"{name}: Copilot usage has reset for a new billing period." : $"{name}:";
+        if (!alert.UsageReset || alert.ReachedThresholds.Length > 0 || alert.SpendMilestoneUsd is not null)
+            message += $" {Money(alert.Snapshot.ConsumptionUsd)} consumed.";
         if (alert.ReachedThresholds.Length > 0)
             message += $" {alert.HighestThreshold:0.##}% of {Money(UsageBudget.Allocation(alert.Account, alert.Snapshot)!.Value)} " +
                 (alert.Account.CustomBudgetUsd is not null ? "custom budget reached." : "limit reached.");
         if (alert.SpendMilestoneUsd is { } milestone)
             message += $" Passed the {Money(milestone)} spending milestone.";
-        return await notify(new(alert.Account.Key, "GHCPSpendTray consumption alert", message,
+        return await notify(new(alert.Account.Key, title, message,
             UsageBudget.Percentage(alert.Account, alert.Snapshot), alert.SpendMilestoneUsd))
             .WaitAsync(cancellationToken).ConfigureAwait(false);
     }
