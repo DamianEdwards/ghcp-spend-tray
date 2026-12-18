@@ -27,6 +27,11 @@ struct SettingsData: Codable {
     var trayMode: TrayDisplayMode = .rollUp
     var excludedTrayAccounts: [String]?
     var trackedTelemetryEnabled: Bool = true
+    var monthlyUsageUnit: MonthlyUsageUnit?
+}
+
+enum MonthlyUsageUnit: Int, Codable {
+    case usd, credits
 }
 
 struct Dashboard: Decodable {
@@ -38,6 +43,16 @@ struct Dashboard: Decodable {
     let isComplete: Bool
     let isLastKnown: Bool
     let tray: TrayPresentation?
+    var monthlyCreditsAmount: String? = nil
+
+    var monthlyAmount: String { monthlyCreditsAmount ?? money(consumptionUsd) }
+}
+
+struct MonthlyCreditsData: Decodable {
+    let consumption: String?
+    let target: String?
+    let estimate: String?
+    let estimatedOverage: String?
 }
 
 struct AccountData: Decodable, Identifiable {
@@ -58,20 +73,25 @@ struct AccountData: Decodable, Identifiable {
     let forecast: UsageForecastData?
     let actualUsage: UsagePositionData?
     var customBudgetUsd: Decimal? = nil
+    var monthlyCredits: MonthlyCreditsData? = nil
 
     var targetLabel: String { customBudgetUsd == nil ? "API limit" : "custom budget" }
     var trackingTargetLabel: String { customBudgetUsd == nil ? "API limit" : "budget" }
+    var monthlyAmount: String { monthlyCredits?.consumption ?? money(consumptionUsd) }
+    var monthlyEstimate: String { monthlyCredits?.estimate ?? estimatedMoney(periodEstimate?.estimatedConsumptionUsd) }
+    var trackingTargetAmount: String { monthlyCredits?.target ?? trackingTargetMoney(customBudgetUsd ?? allocationUsd) }
+    var trackingTargetDescription: String { "\(monthlyCredits?.target ?? money(customBudgetUsd ?? allocationUsd)) \(targetLabel)" }
     var usageCaption: String {
         if actualUsage != nil, let percent { return "\(percentageText(percent)) used" }
         return allocationSummary
     }
     var allocationSummary: String {
         if let percent {
-            let target = customBudgetUsd.map { trackingTargetMoney($0) } ?? money(allocationUsd)
+            let target = monthlyCredits?.target ?? (customBudgetUsd.map { trackingTargetMoney($0) } ?? money(allocationUsd))
             return "\(percentageText(percent)) of \(target) \(targetLabel)"
         }
 
-        if let customBudgetUsd { return "\(trackingTargetMoney(customBudgetUsd)) custom budget · Consumption unavailable" }
+        if customBudgetUsd != nil { return "\(trackingTargetAmount) custom budget · Consumption unavailable" }
         return details.unlimited ? "Unlimited API limit" : "API limit unavailable"
     }
 }
@@ -148,13 +168,17 @@ struct PeriodEstimateData: Decodable {
         summary(customBudget: false)
     }
 
-    func summary(customBudget: Bool) -> String {
+    func summary(customBudget: Bool, creditsOverage: String? = nil) -> String {
         var parts: [String] = []
         if isEarly { parts.append("Early estimate") }
         if reportedDayCount > 0 { parts.append("Latest \(reportedDayCount) reported days") }
         if let over = overAllocationUsd, over > 0 {
             let target = customBudget ? "custom budget" : "limit"
-            parts.append(over < 1 ? "Less than $1 over \(target)" : "About \(wholeMoney(over)) over \(target)")
+            if let creditsOverage {
+                parts.append("\(creditsOverage) over \(target)")
+            } else {
+                parts.append(over < 1 ? "Less than $1 over \(target)" : "About \(wholeMoney(over)) over \(target)")
+            }
         }
         if let reset = resetAtUtc { parts.append("Resets \(utcDateText(reset))") }
         return parts.joined(separator: " · ")
@@ -269,6 +293,7 @@ struct GlobalDraft: Equatable {
     var trackedTelemetryEnabled = true
     var trayStyle: TrayIconStyle = .pie
     var trayMode: TrayDisplayMode = .rollUp
+    var monthlyUsageUnit: MonthlyUsageUnit = .usd
     var excludedAccounts = Set<String>()
 
     init() {}
@@ -281,6 +306,7 @@ struct GlobalDraft: Equatable {
         trackedTelemetryEnabled = settings.trackedTelemetryEnabled
         trayStyle = settings.trayStyle
         trayMode = settings.trayMode
+        monthlyUsageUnit = settings.monthlyUsageUnit ?? .usd
         excludedAccounts = Set(settings.excludedTrayAccounts ?? [])
     }
 }

@@ -72,6 +72,7 @@ internal sealed class ForecastTrack
         var foreground = new SolidColorBrush(_colors.GetColorValue(UIColorType.Foreground));
         decimal target = (_account.CustomBudgetUsd ?? _account.AllocationUsd)!.Value;
         string targetName = _account.CustomBudgetUsd is not null ? "custom budget" : "API limit";
+        var credits = _account.MonthlyCredits;
         double targetMaxWidth = Math.Min(140, _canvas.ActualWidth * 0.4);
         var targetLabel = new TextBlock
         {
@@ -82,7 +83,7 @@ internal sealed class ForecastTrack
         };
         var targetAmount = new TextBlock
         {
-            Text = UI.TrackingTargetAmount(target), FontSize = _compact ? 16 : 18,
+            Text = credits?.Target ?? UI.TrackingTargetAmount(target), FontSize = _compact ? 16 : 18,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = foreground,
             TextTrimming = TextTrimming.CharacterEllipsis,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center
@@ -98,8 +99,9 @@ internal sealed class ForecastTrack
         double trackWidth = Math.Max(0, width - 4), actualX = 2 + actual.Fraction * trackWidth;
         Canvas.SetLeft(targetColumn, width + 12);
         Canvas.SetTop(targetColumn, lineY - targetAmount.DesiredSize.Height / 2);
-        ToolTipService.SetToolTip(targetColumn, UI.Money(target) + " " + targetName);
-        AutomationProperties.SetName(targetColumn, UI.Money(target) + " " + targetName);
+        string targetDescription = (credits?.Target ?? UI.Money(target)) + " " + targetName;
+        ToolTipService.SetToolTip(targetColumn, targetDescription);
+        AutomationProperties.SetName(targetColumn, targetDescription);
         Add(targetColumn, _prefix + "TrackingTarget");
         Add(new Line { X1 = 2, X2 = width - 2, Y1 = lineY, Y2 = lineY, Stroke = foreground, StrokeThickness = 1, Opacity = 0.4 },
             _prefix + "UsageBaseline");
@@ -120,7 +122,7 @@ internal sealed class ForecastTrack
         AutomationProperties.SetName(usedLabel, "Current usage");
         var usedAmount = new TextBlock
         {
-            Text = UI.Money(_account.ConsumptionUsd), FontSize = _compact ? 21 : 36,
+            Text = UI.MonthlyAmount(_account), FontSize = credits is not null ? (_compact ? 18 : 28) : (_compact ? 21 : 36),
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = foreground
         };
         AutomationProperties.SetAutomationId(usedAmount, _prefix + "AccountConsumption");
@@ -150,8 +152,10 @@ internal sealed class ForecastTrack
         currentCallout.Children.Add(amountRow);
         currentCallout.Children.Add(usedLabel);
         currentCallout.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, width, lineY - 9) };
-        ToolTipService.SetToolTip(currentCallout, UI.UsagePercentage(_account));
-        AutomationProperties.SetName(currentCallout, $"Current usage: {UI.Money(_account.ConsumptionUsd)}. " + UI.UsagePercentage(_account));
+        string usageSummary = UI.UsagePercentage(_account);
+        string usageDescription = $"Current usage: {usedAmount.Text}. {usageSummary}";
+        ToolTipService.SetToolTip(currentCallout, credits is not null ? usageDescription : usageSummary);
+        AutomationProperties.SetName(currentCallout, usageDescription);
         currentCallout.Measure(new Windows.Foundation.Size(width, lineY - 9));
         Canvas.SetLeft(currentCallout, Math.Clamp(actualX - currentCallout.DesiredSize.Width / 2, 0,
             Math.Max(0, width - currentCallout.DesiredSize.Width)));
@@ -183,7 +187,7 @@ internal sealed class ForecastTrack
         AutomationProperties.SetName(label, "Estimated at reset");
         var amount = new TextBlock
         {
-            Text = UI.EstimateAmount(estimate), FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Text = credits?.Estimate ?? UI.EstimateAmount(estimate), FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = foreground, HorizontalAlignment = HorizontalAlignment.Center
         };
         AutomationProperties.SetAutomationId(amount, _prefix + "PeriodEstimateAmount");
@@ -201,7 +205,7 @@ internal sealed class ForecastTrack
                 HorizontalAlignment = HorizontalAlignment.Center
             });
         string status = forecast.Band switch { ForecastBand.Near => "Near target", ForecastBand.Over => "At or over target", _ => "Under target" };
-        string tooltip = $"Estimated at reset: {UI.EstimateAmount(estimate)} ({UsageFormatting.Percentage(forecast.Percent)} of " +
+        string tooltip = $"Estimated at reset: {amount.Text} ({UsageFormatting.Percentage(forecast.Percent)} of " +
             (_account.CustomBudgetUsd is not null ? "custom budget" : "limit") + $"). {status}. " + UI.EstimateMethodFor(estimate);
         ToolTipService.SetToolTip(callout, tooltip);
         AutomationProperties.SetName(callout, tooltip);
