@@ -38,7 +38,11 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
             _verificationSettings = _verificationSettings with { TelemetryId = Guid.NewGuid() };
             await _verificationStore.SaveSettingsAsync(_verificationSettings);
         }
-        Settings = Settings with { TrackedTelemetryEnabled = _verificationSettings.TrackedTelemetryEnabled };
+        Settings = Settings with
+        {
+            TrackedTelemetryEnabled = _verificationSettings.TrackedTelemetryEnabled,
+            MonthlyUsageUnit = _verificationSettings.MonthlyUsageUnit
+        };
         _telemetry?.Configure(Settings.TrackedTelemetryEnabled, _verificationSettings.TelemetryId.Value);
         _telemetry?.Started(usageStates ? _examples.Count : empty ? 0 : unlimited ? 1 : 2, "unknown");
     }
@@ -76,12 +80,14 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
             ? account with { Name = string.IsNullOrWhiteSpace(preferences.DisplayName) ? account.Name : preferences.DisplayName }
             : account).ToList();
         decimal total = views.Sum(account => account.ConsumptionUsd!.Value);
-        string amount = total.ToString("0.00", CultureInfo.InvariantCulture);
-        var dashboard = new DashboardView($"DEMO - MTD consumption: ${amount} | {views.Count}/{views.Count} accounts",
+        string amount = Settings.MonthlyUsageUnit == MonthlyUsageUnit.Credits ? UsageFormatting.Credits(total) :
+            "$" + total.ToString("0.00", CultureInfo.InvariantCulture);
+        var dashboard = new DashboardView($"DEMO - MTD consumption: {amount} | {views.Count}/{views.Count} accounts",
             _verificationStore is null
                 ? "Synthetic demonstration only. No network, real account data, installation, or startup changes."
                 : "Synthetic telemetry verification. Demo events are sent to Azure; no real account data is accessed.",
-            $"GHCPSpendTray DEMO | MTD ${amount} | {views.Count} accounts", views, total, true);
+            $"GHCPSpendTray DEMO | MTD {amount} | {views.Count} accounts", views, total, true,
+            MonthlyUsageUnit: Settings.MonthlyUsageUnit);
         var accounts = dashboard.Accounts.Select((a, i) => new Account
         {
             Host = a.Host, UserId = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -121,6 +127,7 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
                         State: EnterpriseSetupState.Connected) : null,
                 CustomBudgetUsd = accounts[i].CustomBudgetUsd,
                 AllocationUsd = accounts[i].CustomBudgetUsd ?? account.AllocationUsd,
+                MonthlyUsageUnit = Settings.MonthlyUsageUnit,
                 Percent = UsageBudget.Percentage(accounts[i], states[i].Snapshot!)
             }).ToArray(),
             Tray = TrayUsage.Create(new()
@@ -191,7 +198,11 @@ public sealed class DemoController(string directory, bool empty = false, TimePro
         await InitializeVerificationAsync();
         if (_verificationStore is not null)
         {
-            var next = _verificationSettings with { TrackedTelemetryEnabled = settings.TrackedTelemetryEnabled };
+            var next = _verificationSettings with
+            {
+                TrackedTelemetryEnabled = settings.TrackedTelemetryEnabled,
+                MonthlyUsageUnit = settings.MonthlyUsageUnit
+            };
             await _verificationStore.SaveSettingsAsync(next);
             _verificationSettings = next;
             _telemetry?.Configure(next.TrackedTelemetryEnabled, next.TelemetryId!.Value);

@@ -1563,28 +1563,39 @@ internal static class Program
             AssertTrayPreview(shell);
             SmokePreviewBuffer();
             installedImage = shell.TrayIcons.Single().ImageHandle;
-            if (Find(shell.SettingsWindow!, "TrayStyle") is not ComboBox style ||
+            if (Find(shell.SettingsWindow!, "MonthlyUsageUnit") is not ComboBox unit ||
+                Find(shell.SettingsWindow!, "TrayStyle") is not ComboBox style ||
                 Find(shell.SettingsWindow!, "TrayMode") is not ComboBox mode)
                 throw new InvalidOperationException("Native tray settings controls did not render.");
             style.SelectedIndex = 1;
             mode.SelectedIndex = 1;
+            unit.SelectedIndex = 1;
         });
         await WaitForSettingsUI(shell, "draft tray style/mode");
         await OnUI(shell, () =>
         {
             AssertTrayPreview(shell);
             if (shell.TrayIcons.Count != 1 || shell.TrayIcons.Single().ImageHandle != installedImage ||
-                shell.Session.Controller.Settings is not { TrayStyle: TrayIconStyle.Pie, TrayMode: TrayDisplayMode.RollUp })
-                throw new InvalidOperationException("Draft preview changed the installed tray before Save.");
+                shell.Session.Controller.Settings is not
+                    { TrayStyle: TrayIconStyle.Pie, TrayMode: TrayDisplayMode.RollUp, MonthlyUsageUnit: MonthlyUsageUnit.Usd } ||
+                shell.Session.Dashboard.MonthlyCreditsAmount is not null)
+                throw new InvalidOperationException("Draft preferences changed installed tray or monthly usage before Save.");
         });
         await InvokeButtonAsync(shell, "SaveGeneralSettings");
         await WaitForTraySave();
+        await OnUI(shell, () => shell.Session.Navigate(SettingsPage.Usage));
+        await WaitForSettingsUI(shell, "monthly credit total");
         uint retired = 0;
         await OnUI(shell, () =>
         {
             if (shell.Session.Controller.Settings is not { TrayStyle: TrayIconStyle.Percentage, TrayMode: TrayDisplayMode.PerAccount } ||
                 shell.TrayIcons.Count != Math.Max(1, shell.Session.Dashboard.Accounts.Count))
                 throw new InvalidOperationException("Tray preferences did not reach the Shell.");
+            if (shell.Session.Controller.Settings.MonthlyUsageUnit != MonthlyUsageUnit.Credits ||
+                shell.Session.Dashboard.ConsumptionUsd is not null &&
+                (Find(shell.SettingsWindow!, "UsageTotal") is not TextBlock amount ||
+                 !amount.Text.EndsWith(" credits", StringComparison.Ordinal)))
+                throw new InvalidOperationException("The saved unit did not reach the monthly usage display.");
             var icon = shell.TrayIcons.First();
             if (icon.AccountKey is not null)
             {
@@ -1653,6 +1664,7 @@ internal static class Program
         {
             ((ComboBox)Find(shell.SettingsWindow!, "TrayStyle")!).SelectedIndex = 0;
             ((ComboBox)Find(shell.SettingsWindow!, "TrayMode")!).SelectedIndex = 0;
+            ((ComboBox)Find(shell.SettingsWindow!, "MonthlyUsageUnit")!).SelectedIndex = 0;
             foreach (var account in shell.Session.Dashboard.Accounts)
                 ((CheckBox)Find(shell.SettingsWindow!, "TrayAccount-" + account.Key)!).IsChecked = true;
         });

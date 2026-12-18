@@ -781,6 +781,7 @@ internal static partial class Program
             await File.WriteAllTextAsync(Path.Combine(store.RootPath, "config.json"),
                 """{"version":1,"accounts":[{"host":"github.com","userId":"42","login":"synthetic"},{"host":"msft.ghe.com","userId":"43","login":"synthetic"}]}""");
             AppSettings old = (await store.LoadSettingsAsync()).Value;
+            Equal(MonthlyUsageUnit.Usd, old.MonthlyUsageUnit);
             Equal(GitHubOAuth.ClientId, GitHubOAuth.ResolveClientId(old.Accounts[0].Host, old.Accounts[0].OAuthClientId));
             Equal(GitHubOAuth.MicrosoftEnterpriseClientId,
                 GitHubOAuth.ResolveClientId(old.Accounts[1].Host, old.Accounts[1].OAuthClientId));
@@ -790,6 +791,15 @@ internal static partial class Program
             Equal("tenant-registration", reloaded.Accounts[2].OAuthClientId);
             Equal<string?>(null, reloaded.Accounts[0].OAuthClientId);
             (old with { Accounts = [Account with { Host = "legacy.ghe.com" }] }).Validate();
+        });
+        await Test("monthly credit display converts before rounding", () =>
+        {
+            Equal("1,234.5 credits", UsageFormatting.Credits(12.345m));
+            Equal("0.001 credits", UsageFormatting.Credits(0.00001m));
+            Equal("~51 credits", UsageFormatting.EstimatedCredits(0.505m));
+            Equal("<1 credit", UsageFormatting.EstimatedCredits(0.001m));
+            Equal("7,922,816,251,426,433,759,354,395,033,500 credits", UsageFormatting.Credits(decimal.MaxValue));
+            return Task.CompletedTask;
         });
         await Test("both corrupt settings copies fail rather than reset", async () =>
         {

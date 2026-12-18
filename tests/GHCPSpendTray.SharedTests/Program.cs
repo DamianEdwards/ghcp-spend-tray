@@ -107,12 +107,31 @@ try
             {"id":"usage-states-demo","method":"initialize","demo":true,"usageStates":true}
             """, BridgeJsonContext.Default.Command)! with { Directory = Path.Combine(root, "usage-states-bridge-demo") };
         DashboardView? preview = null;
+        SettingsView? settings = null;
         Check(bridge.Send(command).Error is null, "Generated bridge command accepts the usage showcase mode.");
-        var initialized = await Complete(bridge, command.Id, e => { if (e.Dashboard is not null) preview = e.Dashboard; });
+        var initialized = await Complete(bridge, command.Id, Observe);
         Check(initialized.Error is null && preview?.Accounts.Count == 8 &&
             preview.Accounts[1].Forecast?.Band == ForecastBand.Near &&
             preview.Accounts[4].ActualUsage?.Band == ForecastBand.Over,
             "Native bridge exposes the same synthetic usage and forecast states.");
+        var save = new Command { Id = "credits-display", Method = "settings.save",
+            Settings = settings! with { MonthlyUsageUnit = MonthlyUsageUnit.Credits } };
+        var saveJson = JsonSerializer.Serialize(save, BridgeJsonContext.Default.Command);
+        Check(bridge.Send(JsonSerializer.Deserialize(saveJson, BridgeJsonContext.Default.Command)!).Error is null,
+            "Generated bridge accepts AI credits as the monthly display unit.");
+        var saved = await Complete(bridge, save.Id, Observe);
+        Check(saved.Error is null && settings?.MonthlyUsageUnit == MonthlyUsageUnit.Credits &&
+            preview is { MonthlyCreditsAmount: not null } &&
+            preview.Accounts[0].MonthlyCredits is { Consumption: "4,025 credits", Target: "10,000 credits", Estimate: "~7,500 credits" } &&
+            preview.Accounts[6].MonthlyCredits?.Estimate is null &&
+            preview.Accounts[7].MonthlyCredits?.Target is null,
+            "Native bridge outputs converted usage, target and estimate while preserving unavailable values.");
+
+        void Observe(BridgeEvent e)
+        {
+            if (e.Dashboard is not null) preview = e.Dashboard;
+            if (e.Settings is not null) settings = e.Settings;
+        }
     }
     using (var controller = new ApplicationController(root, false, credentials, http, () => Task.FromResult<IStartupRegistration>(startup)))
     {
@@ -210,6 +229,15 @@ try
         Check(dashboard?.Tray?.Icons.Count == 1 && dashboard.Tray.RollUp.Percent is null, "Excluding all accounts retains unavailable roll-up.");
         Check((await new JsonStore(root).LoadSettingsAsync()).Value.Accounts[0].ExcludeFromTray, "Tray exclusions persist.");
         Check(controller.AccountSettings("github.com:1").ShowPeriodEstimate, "Global settings saves preserve account estimates.");
+        var beforeUnitChange = dashboard!;
+        await controller.SaveSettingsAsync(controller.Settings with { MonthlyUsageUnit = MonthlyUsageUnit.Credits });
+        Check(controller.Settings.MonthlyUsageUnit == MonthlyUsageUnit.Credits &&
+            (await new JsonStore(root).LoadSettingsAsync()).Value.MonthlyUsageUnit == MonthlyUsageUnit.Credits &&
+            dashboard is { MonthlyCreditsAmount: not null } &&
+            dashboard.Total.Contains(dashboard.MonthlyCreditsAmount, StringComparison.Ordinal) &&
+            dashboard.ConsumptionUsd == beforeUnitChange.ConsumptionUsd &&
+            dashboard.Tray!.RollUp.Percent == beforeUnitChange.Tray!.RollUp.Percent,
+            "Saving monthly units persists the preference and changes the total label without changing usage or tray math.");
         await controller.AddAsync("github.com", false, "github.com:1", _ => { }, () => { }, default);
         Check(controller.Settings.ExcludedTrayAccounts?.SequenceEqual(["github.com:1"]) == true, "Reconnect preserves tray exclusion.");
         Check(controller.AccountSettings("github.com:1").ShowPeriodEstimate &&

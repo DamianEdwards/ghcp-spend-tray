@@ -43,7 +43,7 @@ struct AccountRow: View {
                 AccountIdentityView(account: account)
                 VStack(alignment: .trailing, spacing: 6) {
                     if account.actualUsage == nil {
-                        Text(money(account.consumptionUsd)).font(.title3).monospacedDigit()
+                        Text(account.monthlyAmount).font(.title3).monospacedDigit()
                     }
                     if let manage {
                         Button("Manage account", action: manage)
@@ -71,7 +71,9 @@ struct AccountRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let estimate = account.periodEstimate {
-                PeriodEstimateRow(estimate: estimate, customBudget: account.customBudgetUsd != nil, showAmount: account.forecast == nil)
+                PeriodEstimateRow(estimate: estimate, amount: account.monthlyEstimate,
+                                  creditsOverage: account.monthlyCredits?.estimatedOverage,
+                                  customBudget: account.customBudgetUsd != nil, showAmount: account.forecast == nil)
             }
             Text(account.freshness).font(.caption)
                 .foregroundStyle(account.freshness == "Fresh" ? Color.secondary : Color.orange)
@@ -83,6 +85,8 @@ struct AccountRow: View {
 
 struct PeriodEstimateRow: View {
     let estimate: PeriodEstimateData
+    let amount: String
+    let creditsOverage: String?
     var customBudget = false
     var showAmount = true
     var body: some View {
@@ -91,15 +95,16 @@ struct PeriodEstimateRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Estimated at reset")
                     Spacer()
-                    Text(estimatedMoney(estimate.estimatedConsumptionUsd)).monospacedDigit()
-                        .accessibilityLabel("Estimated consumption: \(estimatedMoney(estimate.estimatedConsumptionUsd))")
+                    Text(amount).monospacedDigit()
+                        .accessibilityLabel("Estimated consumption: \(amount)")
                 }
             }
 
             if let reason = estimate.unavailableReason {
                 Text(reason).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(estimate.summary(customBudget: customBudget)).fixedSize(horizontal: false, vertical: true)
+                Text(estimate.summary(customBudget: customBudget, creditsOverage: creditsOverage))
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             }
         }
@@ -171,7 +176,7 @@ struct AccountUsageTrack: View {
     private var description: String {
         guard let forecast = account.forecast, let estimate = account.periodEstimate else { return account.allocationSummary }
         let status = forecast.band == .under ? "Under target" : forecast.band == .near ? "Near target" : "At or over target"
-        return "\(account.allocationSummary). Estimated at reset: \(estimatedMoney(estimate.estimatedConsumptionUsd)) (\(percentageText(forecast.percent)) of \(account.targetLabel)). \(status). \(estimate.method)"
+        return "\(account.allocationSummary). Estimated at reset: \(account.monthlyEstimate) (\(percentageText(forecast.percent)) of \(account.targetLabel)). \(status). \(estimate.method)"
     }
     var body: some View {
         UsageTrackLayout(actualFraction: actual.fraction, forecastFraction: account.forecast?.forecastFraction) {
@@ -208,7 +213,7 @@ struct AccountUsageTrack: View {
                             .accessibilityLabel(actual.band == .near ? "Current usage is near the target" : "Current usage is at or over the target")
                             .anchorPreference(key: PreferenceBounds.self, value: .bounds) { ["ActualUsageWarning": $0] }
                     }
-                    Text(money(account.consumptionUsd)).font(.title2).bold().monospacedDigit()
+                    Text(account.monthlyAmount).font(.title2).bold().monospacedDigit()
                         .frame(minWidth: 0, maxWidth: .infinity)
                 }
                 .transformAnchorPreference(key: PreferenceBounds.self, value: .bounds) { $0["ActualUsageContent"] = $1 }
@@ -219,10 +224,10 @@ struct AccountUsageTrack: View {
             .minimumScaleFactor(0.5)
             .transformAnchorPreference(key: PreferenceBounds.self, value: .bounds) { $0["ActualUsageCallout"] = $1 }
             .accessibilityElement(children: .combine)
-            .help("Current usage: \(money(account.consumptionUsd)). \(account.allocationSummary)")
-            if let forecast = account.forecast, let estimate = account.periodEstimate {
+            .help("Current usage: \(account.monthlyAmount). \(account.allocationSummary)")
+            if let forecast = account.forecast, account.periodEstimate != nil {
                 VStack(alignment: .center, spacing: 0) {
-                    Text(estimatedMoney(estimate.estimatedConsumptionUsd)).font(.callout).bold().monospacedDigit()
+                    Text(account.monthlyEstimate).font(.callout).bold().monospacedDigit()
                         .foregroundStyle(.primary)
                         .frame(minWidth: 0, maxWidth: .infinity)
                         .anchorPreference(key: PreferenceBounds.self, value: .bounds) { ["ForecastAmount": $0] }
@@ -242,7 +247,7 @@ struct AccountUsageTrack: View {
                 Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             }
             VStack(alignment: .center, spacing: 0) {
-                Text(trackingTargetMoney(account.customBudgetUsd ?? account.allocationUsd))
+                Text(account.trackingTargetAmount)
                     .font(.system(size: 16, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(.primary)
                     .frame(minWidth: 0, maxWidth: .infinity)
@@ -255,9 +260,9 @@ struct AccountUsageTrack: View {
             .minimumScaleFactor(0.6)
             .transformAnchorPreference(key: PreferenceBounds.self, value: .bounds) { $0["TrackingTarget"] = $1 }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(money(account.customBudgetUsd ?? account.allocationUsd)) \(account.targetLabel)")
+            .accessibilityLabel(account.trackingTargetDescription)
             .accessibilityIdentifier("TrackingTarget")
-            .help("\(money(account.customBudgetUsd ?? account.allocationUsd)) \(account.targetLabel)")
+            .help(account.trackingTargetDescription)
         }
         .accessibilityElement(children: .contain)
         .help(description)
@@ -330,7 +335,7 @@ struct FlyoutView: View {
             } else {
                 if (model.dashboard?.accounts.count ?? 0) > 1 {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(money(model.dashboard?.consumptionUsd)).font(.largeTitle).monospacedDigit()
+                        Text(model.dashboard?.monthlyAmount ?? "Unavailable").font(.largeTitle).monospacedDigit()
                         Text("month to date").foregroundStyle(.secondary)
                     }
                 }
@@ -813,6 +818,11 @@ struct PreferencesView: View {
                     PreferenceTextField("Refresh interval (minutes)", text: $model.globalDraft.minutes,
                                         error: model.fieldErrors["minutes"], identifier: "PollMinutes")
                     Text("From 5 to 1440 minutes; default 10.").font(.caption).foregroundStyle(.secondary)
+                    Picker("Monthly usage units", selection: $model.globalDraft.monthlyUsageUnit) {
+                        Text("US dollars (USD)").tag(MonthlyUsageUnit.usd)
+                        Text("AI credits").tag(MonthlyUsageUnit.credits)
+                    }
+                    .accessibilityIdentifier("MonthlyUsageUnit")
                     Toggle("Launch at login", isOn: $model.globalDraft.startup).disabled(model.settings?.canChangeStartup != true || model.demo)
                     Text(model.settings?.startupDescription ?? "").font(.caption).foregroundStyle(.secondary)
                     Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }.disabled(model.demo)
@@ -824,7 +834,7 @@ struct PreferencesView: View {
                     Link("Privacy Policy", destination: URL(string: "https://github.com/DamianEdwards/ghcp-spend-tray/blob/main/PRIVACY.md")!)
                 }
                 Section("Menu Bar") {
-                    Text("Show fresh usage against custom budgets or API limits independently of dollar totals. New accounts are included by default.")
+                    Text("Show fresh usage against custom budgets or API limits independently of monthly totals. New accounts are included by default.")
                         .font(.caption).foregroundStyle(.secondary)
                     Picker("Icon style", selection: $model.globalDraft.trayStyle) {
                         Text("Pie chart").tag(TrayIconStyle.pie)

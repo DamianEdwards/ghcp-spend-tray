@@ -484,15 +484,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
                 settings.trayStyle = .percentage
                 settings.trayMode = .perAccount
+                settings.monthlyUsageUnit = .credits
                 var preview: TrayPresentation?
                 model.send("tray.preview", fields: ["settings": try jsonObject(settings)]) { preview = $0.tray }
                 try await waitUntil { preview != nil }
-                guard self.statusItems.count == 1, model.settings?.trayStyle == .pie else {
+                guard self.statusItems.count == 1, model.settings?.trayStyle == .pie,
+                      model.settings?.monthlyUsageUnit == .usd else {
                     throw AppError.message("Draft tray preview changed the real menu bar.")
                 }
                 model.perform("settings.save", fields: ["settings": try jsonObject(settings)])
                 try await waitUntil { !model.busy && self.statusItems.count == (self.empty ? 1 : 2) }
                 guard model.error == nil, model.settings?.trayStyle == .percentage,
+                      model.settings?.monthlyUsageUnit == .credits,
+                      model.dashboard?.monthlyAmount == (empty ? "Unavailable" : "4,275 credits"),
                       model.dashboard?.tray?.rollUp.percent == (empty ? nil : 34.2) else {
                     throw AppError.message("Saved menu-bar options did not update native indicators.")
                 }
@@ -520,6 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
                 settings.trayStyle = .pie
                 settings.trayMode = .rollUp
+                settings.monthlyUsageUnit = .usd
                 settings.excludedTrayAccounts = []
                 model.perform("settings.save", fields: ["settings": try jsonObject(settings)])
                 try await waitUntil { !model.busy }
