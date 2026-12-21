@@ -46,8 +46,9 @@ app is ad-hoc signed for development only.
 
 `bash tools/macos/build.sh` builds without tests. Select a stable SDK with
 `SDKROOT` if using a preview toolchain; see [releasing](RELEASING.md).
-CI separates `verify.sh --shared-tests` and `verify.sh --app` on macOS 26 /
-Apple silicon, then tests that same app artifact on macOS 15 without rebuilding.
+CI runs `verify.sh --shared-tests` and `verify.sh --app` as separate steps of
+one macOS 26 / Apple silicon job, then tests that same app artifact on macOS 15
+without rebuilding.
 
 ## Isolated synthetic demos
 

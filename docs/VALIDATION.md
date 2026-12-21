@@ -138,7 +138,7 @@ bash tools/macos/verify.sh
 This runs CI/release/Mac tooling tests, managed and executed arm64 Native AOT
 Core/shared harnesses, the native app build, Swift platform tests, synthetic
 Keychain CRUD, bundle/signature inspection, and populated/empty real-app UI smoke.
-`--shared-tests` and `--app` select the separate CI lanes.
+`--shared-tests` and `--app` select the CI steps, which share one macOS 26 runner.
 
 App and bridge Mach-O slices must be exactly arm64. Package checks also cover
 deployment minimums, dependency paths, executable permissions, embedded Sparkle
@@ -166,6 +166,8 @@ changes. Platform routing, Markdown linting, native lanes, and their current
 dependencies are defined in [verify.yml](../.github/workflows/verify.yml).
 The gate rejects failures, cancellations, unexpected skips, and missing results.
 Do not infer success for a skipped platform from another platform's passing job.
+Dependabot pull requests that change only `.github/workflows/` skip macOS lanes
+to conserve capacity-constrained runners; pushes to `main` still run them.
 
 ## Coverage boundaries
 

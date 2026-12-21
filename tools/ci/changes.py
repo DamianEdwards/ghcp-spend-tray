@@ -6,7 +6,11 @@ from pathlib import Path
 import subprocess
 
 
-def classify(paths):
+def classify(paths, dependabot=False):
+    if dependabot and paths and all(path.startswith(".github/workflows/") for path in paths):
+        # Action bumps are exercised on Windows here and on macOS after merging to main;
+        # skipping avoids scarce macOS runners for workflow-only Dependabot PRs.
+        return dict(windows=True, macos=False, markdown=False)
     result = dict(windows=False, macos=False, markdown=False)
     for path in paths:
         if path.endswith((".md", ".markdown")):
@@ -56,7 +60,8 @@ if __name__ == "__main__":
             raw = git("diff", "--no-renames", "--name-only", "-z", f"{base}...{head}")
         else:
             raw = git("diff", "--no-renames", "--name-only", "-z", base, head)
-        result = classify(raw.decode().strip("\0").split("\0") if raw else [])
+        dependabot = event == "pull_request" and os.environ.get("PR_AUTHOR") == "dependabot[bot]"
+        result = classify(raw.decode().strip("\0").split("\0") if raw else [], dependabot)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         for name, enabled in result.items():
             output.write(f"{name}={str(enabled).lower()}\n")

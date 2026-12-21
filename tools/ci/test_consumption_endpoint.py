@@ -17,7 +17,7 @@ class ConsumptionEndpointBuildTests(unittest.TestCase):
 
     def test_all_build_lanes_receive_the_secret(self):
         for workflow, names in {
-            "verify.yml": ("tests", "package", "macos_tests", "macos"),
+            "verify.yml": ("tests", "package", "macos"),
             "release.yml": ("windows", "macos"),
             "store-package.yml": ("package",),
         }.items():

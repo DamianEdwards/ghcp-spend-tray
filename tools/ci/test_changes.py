@@ -57,6 +57,20 @@ class ChangesTests(unittest.TestCase):
                          dict(windows=True, macos=False, markdown=False))
         self.assertEqual(classify(["docs/images/screenshot.png", "tools/macos/build.sh"]),
                          dict(windows=False, macos=True, markdown=False))
+    def test_dependabot_workflow_only_changes_skip_macos(self):
+        both = dict(windows=True, macos=True, markdown=False)
+        windows = dict(windows=True, macos=False, markdown=False)
+        for paths in ([".github/workflows/codeql.yml"],
+                      [".github/workflows/codeql.yml", ".github/workflows/verify.yml"],
+                      [".github/workflows/macos-updates.yml"]):
+            with self.subTest(paths=paths):
+                self.assertEqual(classify(paths, dependabot=True), windows)
+        self.assertEqual(classify([".github/workflows/codeql.yml"]), both)
+        self.assertEqual(classify([], dependabot=True), dict(windows=False, macos=False, markdown=False))
+        for path in (".github/actions/setup-macos/action.yml", "global.json",
+                     "src/GHCPSpendTray.Core/GHCPSpendTray.Core.csproj", "tools/macos/build.sh"):
+            with self.subTest(path=path):
+                self.assertTrue(classify([".github/workflows/verify.yml", path], dependabot=True)["macos"])
 
 
 if __name__ == "__main__":
