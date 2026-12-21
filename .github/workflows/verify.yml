@@ -37,6 +37,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 tools/ci/changes.py
 
   markdown:
@@ -196,8 +197,8 @@ jobs:
             -Version 0.1.0 -SourceCommit $env:GITHUB_SHA -StoreId 000000000000 `
             -IdentityName GHCPSpendTray.StoreTest -Publisher $publisher -PublisherDisplayName 'Store Test'
 
-  macos_tests:
-    name: macOS 26 / Apple silicon shared tests
+  macos:
+    name: macOS 26 / Apple silicon tests, app and UI
     needs: changes
     if: needs.changes.outputs.macos == 'true'
     runs-on: macos-26
@@ -221,32 +222,10 @@ jobs:
             nuget-${{ runner.os }}-${{ runner.arch }}-macos-
       - name: Verify shared managed and Native AOT tests
         run: bash tools/macos/verify.sh --shared-tests
-
-  macos:
-    name: macOS 26 / Apple silicon app and UI
-    needs: changes
-    if: needs.changes.outputs.macos == 'true'
-    runs-on: macos-26
-    timeout-minutes: 40
-    env:
-      GHCP_CONSUMPTION_API_URL: ${{ secrets.GHCP_CONSUMPTION_API_URL }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-macos
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Cache macOS NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('global.json', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-${{ runner.arch }}-macos-
       - name: Verify native bridge, arm64 app, platform tests and synthetic UI
         id: native_verify
+        # Report app and UI results even when the shared-test lane fails.
+        if: ${{ !cancelled() }}
         run: bash tools/macos/verify.sh --app
       - name: Retain native macOS test diagnostics
         if: ${{ always() && steps.native_verify.outcome != 'skipped' && steps.native_verify.outcome != '' }}
@@ -294,7 +273,7 @@ jobs:
 
   verify:
     name: Verification
-    needs: [changes, markdown, tests, package, macos_tests, macos, macos_runtime]
+    needs: [changes, markdown, tests, package, macos, macos_runtime]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

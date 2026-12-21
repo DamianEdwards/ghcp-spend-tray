@@ -62,31 +62,36 @@ class VerifyWorkflowTests(unittest.TestCase):
         smoke = (ROOT / "tools/smoke-test-package.ps1").read_text()
         self.assertIn("@('--package-smoke-test', '--package-smoke-test --demo-empty')", smoke)
 
-    def test_mac_lanes_and_runtime_have_only_the_necessary_dependencies(self):
-        for job in ("macos_tests", "macos"):
-            self.assertIn("needs: changes", self.jobs[job])
-            self.assertIn("if: needs.changes.outputs.macos == 'true'", self.jobs[job])
-            self.assertIn("runs-on: macos-26", self.jobs[job])
-            self.assertIn("uses: ./.github/actions/setup-macos", self.jobs[job])
-        self.assertIn("verify.sh --shared-tests", self.jobs["macos_tests"])
-        self.assertNotIn("upload-artifact", self.jobs["macos_tests"])
-        self.assertIn("verify.sh --app", self.jobs["macos"])
-        self.assertIn("name: macos-development", self.jobs["macos"])
+    def test_mac_lane_and_runtime_have_only_the_necessary_dependencies(self):
+        self.assertNotIn("macos_tests", self.jobs)
+        macos = self.jobs["macos"]
+        self.assertIn("needs: changes", macos)
+        self.assertIn("if: needs.changes.outputs.macos == 'true'", macos)
+        self.assertIn("runs-on: macos-26", macos)
+        self.assertEqual(self.workflow.count("runs-on: macos-26"), 1)
+        self.assertIn("uses: ./.github/actions/setup-macos", macos)
+        shared = macos.index("run: bash tools/macos/verify.sh --shared-tests")
+        app = macos.index("run: bash tools/macos/verify.sh --app")
+        self.assertLess(shared, app)
+        self.assertIn("if: ${{ !cancelled() }}", macos[shared:app])
+        self.assertLess(app, macos.index("name: macos-development"))
         self.assertIn("needs: [changes, macos]", self.jobs["macos_runtime"])
-        self.assertNotIn("macos_tests", self.jobs["macos_runtime"])
         self.assertIn(
-            "needs: [changes, markdown, tests, package, macos_tests, macos, macos_runtime]",
+            "needs: [changes, markdown, tests, package, macos, macos_runtime]",
             self.jobs["verify"],
         )
         self.assertIn("if: always()", self.jobs["verify"])
         self.assertNotIn("continue-on-error:", self.workflow)
 
+    def test_change_detection_identifies_pull_request_authors(self):
+        self.assertIn("PR_AUTHOR: ${{ github.event.pull_request.user.login }}",
+                      self.jobs["changes"])
+
     def test_caching_and_triggers_remain_unchanged(self):
         triggers = self.workflow.split("on:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"^  (\w+):", triggers, re.MULTILINE),
                          ["push", "pull_request", "workflow_dispatch"])
-        for job, suffix in (("tests", "tests"), ("package", "package"),
-                            ("macos_tests", "macos"), ("macos", "macos")):
+        for job, suffix in (("tests", "tests"), ("package", "package"), ("macos", "macos")):
             self.assertIn(f"-{suffix}-${{{{ hashFiles('global.json', '**/*.csproj',",
                           self.jobs[job])
             self.assertIn("global-json-file: global.json", self.jobs[job])
@@ -104,9 +109,8 @@ class VerifyWorkflowTests(unittest.TestCase):
         for name in ("tests", "package"):
             self.assertIn("path: ${{ env.NUGET_PACKAGES }}", self.jobs[name])
             self.assertLess(self.jobs[name].index("setup-windows-storage"), self.jobs[name].index("actions/cache@"))
-        for name in ("macos_tests", "macos"):
-            self.assertNotIn("setup-windows-storage", self.jobs[name])
-            self.assertIn("path: ~/.nuget/packages", self.jobs[name])
+        self.assertNotIn("setup-windows-storage", self.jobs["macos"])
+        self.assertIn("path: ~/.nuget/packages", self.jobs["macos"])
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required")
