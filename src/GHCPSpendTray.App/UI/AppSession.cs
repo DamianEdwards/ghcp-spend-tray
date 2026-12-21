@@ -71,6 +71,7 @@ internal sealed class AppSession : IDisposable
     internal bool TrackedTelemetryEnabled { get; set; } = true;
     internal bool Startup { get; set; }
     internal TrayIconStyle TrayStyle { get; set; }
+    internal MonthlyUsageUnit MonthlyUsageUnit { get; set; }
     internal TrayDisplayMode TrayMode { get; set; }
     internal HashSet<string> ExcludedTrayAccounts { get; } = new(StringComparer.Ordinal);
     internal string DisplayName { get; set; } = "";
@@ -93,13 +94,15 @@ internal sealed class AppSession : IDisposable
     private bool HasGlobalChanges => _savedGlobal is not null && CurrentGlobalDraft() != _savedGlobal;
 
     private GlobalDraft CurrentGlobalDraft() => new(PollMinutes, Thresholds, Increment, Notifications, Startup,
-        TrayStyle, TrayMode, string.Join("\n", ExcludedTrayAccounts.Order(StringComparer.Ordinal)), TrackedTelemetryEnabled);
+        TrayStyle, TrayMode, string.Join("\n", ExcludedTrayAccounts.Order(StringComparer.Ordinal)), TrackedTelemetryEnabled,
+        MonthlyUsageUnit);
     private AccountDraft CurrentAccountDraft() => new(SelectedAccount, DisplayName, AccountThresholds,
         InheritIncrement, InheritIncrement ? "" : AccountIncrement, ShowPeriodEstimate,
         UseCustomBudget, UseCustomBudget ? CustomBudget : "");
 
     private sealed record GlobalDraft(string PollMinutes, string Thresholds, string Increment, bool Notifications,
-        bool Startup, TrayIconStyle TrayStyle, TrayDisplayMode TrayMode, string ExcludedAccounts, bool TrackedTelemetryEnabled);
+        bool Startup, TrayIconStyle TrayStyle, TrayDisplayMode TrayMode, string ExcludedAccounts, bool TrackedTelemetryEnabled,
+        MonthlyUsageUnit MonthlyUsageUnit);
     private sealed record AccountDraft(string? Key, string DisplayName, string Thresholds, bool InheritIncrement,
         string Increment, bool ShowPeriodEstimate, bool UseCustomBudget, string Budget);
 
@@ -247,6 +250,7 @@ internal sealed class AppSession : IDisposable
         Notifications = settings.Notifications; Startup = settings.Startup;
         TrackedTelemetryEnabled = settings.TrackedTelemetryEnabled;
         TrayStyle = settings.TrayStyle; TrayMode = settings.TrayMode;
+        MonthlyUsageUnit = settings.MonthlyUsageUnit;
         ExcludedTrayAccounts.Clear();
         ExcludedTrayAccounts.UnionWith(settings.ExcludedTrayAccounts ?? []);
         _savedGlobal = CurrentGlobalDraft();
@@ -390,7 +394,7 @@ internal sealed class AppSession : IDisposable
         decimal? increment = ParseAmount(Increment);
         var next = new SettingsView(minutes, Thresholds, Notifications, Startup, increment,
             TrayStyle: TrayStyle, TrayMode: TrayMode, ExcludedTrayAccounts: ExcludedTrayAccounts.ToArray(),
-            TrackedTelemetryEnabled: TrackedTelemetryEnabled);
+            TrackedTelemetryEnabled: TrackedTelemetryEnabled, MonthlyUsageUnit: MonthlyUsageUnit);
         Run(() => Controller.SaveSettingsAsync(next),
             () => { ReloadSettings(); Notice = "Settings saved."; continuation?.Invoke(); }, saving: true);
     }

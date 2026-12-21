@@ -571,6 +571,7 @@ final class AppModel: ObservableObject {
                     value.trackedTelemetryEnabled = globalDraft.trackedTelemetryEnabled
                     value.trayStyle = globalDraft.trayStyle
                     value.trayMode = globalDraft.trayMode
+                    value.monthlyUsageUnit = globalDraft.monthlyUsageUnit
                     value.excludedTrayAccounts = globalDraft.excludedAccounts.sorted()
                 } else {
                     value.notifications = globalDraft.notifications

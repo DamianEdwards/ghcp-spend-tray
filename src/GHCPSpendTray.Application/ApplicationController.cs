@@ -72,7 +72,7 @@ public class ApplicationController : IApplicationController, INotificationSink
         _settings.SpendIncrementUsd, _startup?.CanChange ?? false,
         Portable ? "Unavailable in isolated portable mode." : _startup?.Description ?? "Loading login startup settings...",
         _settings.TrayStyle, _settings.TrayMode, _settings.Accounts.Where(a => a.ExcludeFromTray).Select(a => a.Key).ToArray(),
-        _settings.TrackedTelemetryEnabled);
+        _settings.TrackedTelemetryEnabled, _settings.MonthlyUsageUnit);
 
     public Task InitializeAsync()
     {
@@ -352,6 +352,7 @@ public class ApplicationController : IApplicationController, INotificationSink
                 SpendIncrementUsd = settings.SpendIncrementUsd,
                 TrayStyle = settings.TrayStyle,
                 TrayMode = settings.TrayMode,
+                MonthlyUsageUnit = settings.MonthlyUsageUnit,
                 Accounts = _settings.Accounts.Select(a => a with
                 {
                     ExcludeFromTray = settings.ExcludedTrayAccounts?.Contains(a.Key, StringComparer.Ordinal) == true
@@ -689,6 +690,7 @@ public class ApplicationController : IApplicationController, INotificationSink
             {
                 var states = _monitor?.States ?? [];
                 var now = DateTimeOffset.UtcNow;
+                var monthlyUsageUnit = _settings.MonthlyUsageUnit;
                 var total = UsageAggregation.Total(states, now, TimeSpan.FromMinutes(_settings.PollIntervalMinutes));
                 var accountViews = new List<AccountView>();
                 foreach (var state in states)
@@ -737,10 +739,12 @@ public class ApplicationController : IApplicationController, INotificationSink
                         visibleStatus, snapshot?.FetchedAtUtc,
                         avatar ?? AccountAvatar.Resolve(state.Account),
                         PeriodEstimates.Create(state, now, TimeSpan.FromMinutes(_settings.PollIntervalMinutes), estimateReports),
-                        enterprise, state.Account.CustomBudgetUsd));
+                        enterprise, state.Account.CustomBudgetUsd, monthlyUsageUnit));
                 }
                 var qualification = total.IsComplete ? "" : total.IsLastKnown ? "Last-known / partial " : "Partial ";
-                var amount = total.IncludedAccounts == 0 ? "unavailable" : Money(total.ConsumptionUsd);
+                var amount = total.IncludedAccounts == 0 ? "unavailable" :
+                    monthlyUsageUnit == MonthlyUsageUnit.Credits ? UsageFormatting.Credits(total.ConsumptionUsd) :
+                    Money(total.ConsumptionUsd);
                 var title = $"{qualification}MTD consumption: {amount} | {total.IncludedAccounts}/{total.TotalAccounts} accounts";
                 var status = _storageDiagnostic ?? _avatarDiagnostic ?? (states.Count == 0 ? "Add an account to get started. Sign-in uses the GHCPSpendTray OAuth application." :
                     $"Poll interval: {_settings.PollIntervalMinutes} minutes. Account freshness and errors are shown below.");
@@ -749,7 +753,7 @@ public class ApplicationController : IApplicationController, INotificationSink
                 if (last != default) tooltip += $"\nOldest update {last.ToLocalTime():HH:mm}";
                 Changed?.Invoke(new(title, status, tooltip, accountViews,
                     total.IncludedAccounts == 0 ? null : total.ConsumptionUsd, total.IsComplete, total.IsLastKnown,
-                    TrayUsage.Create(_settings, states, now), states));
+                    TrayUsage.Create(_settings, states, now), states, monthlyUsageUnit));
             }
             finally { _render.Release(); }
         }

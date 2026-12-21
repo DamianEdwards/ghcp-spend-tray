@@ -108,6 +108,7 @@ public sealed record AppSettings
     public int HistoryRetentionDays { get; set; } = 90;
     public TrayIconStyle TrayStyle { get; set; }
     public TrayDisplayMode TrayMode { get; set; }
+    public MonthlyUsageUnit MonthlyUsageUnit { get; set; }
 
     public void Validate()
     {
@@ -118,6 +119,8 @@ public sealed record AppSettings
             throw new ArgumentException("History retention must be between 1 and 3650 days.");
         if (!Enum.IsDefined(TrayStyle) || !Enum.IsDefined(TrayMode))
             throw new ArgumentException("Unsupported tray display option.");
+        if (!Enum.IsDefined(MonthlyUsageUnit))
+            throw new ArgumentException("Unsupported monthly usage unit.");
         ValidateThresholds(AlertThresholds);
         ValidateSpendIncrement(SpendIncrementUsd);
         ArgumentNullException.ThrowIfNull(Accounts);

@@ -148,6 +148,13 @@ enum SettingsFormTests {
         try check(model.page == .general && !model.hasUnsavedChanges, "Successful Save continues the original action.")
         model.prepareGlobalDraft()
         let global = model.globalDraft
+        try check(global.monthlyUsageUnit == .usd, "Older settings default to USD.")
+        model.globalDraft.monthlyUsageUnit = .credits
+        try check(model.hasUnsavedChanges && account.monthlyAmount == "$16.50",
+                  "Changing units marks the form dirty without changing the saved usage display.")
+        model.cancelChanges()
+        try check(model.globalDraft.monthlyUsageUnit == .usd && !model.hasUnsavedChanges,
+                  "Cancel restores the saved monthly usage unit.")
         model.globalDraft.minutes = "test"
         model.saveChanges()
         try check(model.fieldErrors["minutes"] != nil && model.globalDraft.minutes == "test" &&

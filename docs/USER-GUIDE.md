@@ -56,10 +56,15 @@ Without daily reports, the app uses that period-to-date calculation.
 The forecast assumes the selected pace continues; it isn't a bill. Reset
 boundaries use UTC calendar months. An incompatible supplied reset makes the
 estimate unavailable; a missing reset uses the calendar-month fallback.
-Actual consumption keeps its cents; estimates round to whole USD.
+In **General > Monthly usage units**, choose **US dollars (USD)** (the default)
+or **AI credits**, then save. This changes monthly totals, reset estimates,
+and the targets shown alongside them. It does not change budgets, alerts,
+tray or menu-bar percentages, daily charts, or advanced diagnostics.
+One US dollar equals 100 AI credits. Actual usage keeps cents in USD and
+fractional credits in AI credits; estimates round to whole units.
 
 Unlimited accounts have no finite target by default. You can still read their
-dollar consumption, enable dollar alerts, and request a dollar forecast.
+consumption, enable USD-increment alerts, and turn on a forecast.
 Setting a custom budget gives them a percentage tracking target too.
 
 <img src="images/user-guide/usage-unlimited.png" alt="Unlimited sample account showing $12.50 actually used without a finite percentage target" width="610">
@@ -88,7 +93,7 @@ Only display values are rounded; alert thresholds use unrounded values.
 With mixed finite and unlimited accounts, the roll-up percentage uses the
 finite accounts and identifies unlimited accounts in the details.
 **Settings > Usage** explains which accounts are included and why.
-These icon preferences don't filter the dollar totals.
+These icon preferences don't filter the monthly totals.
 
 Windows controls notification-area overflow; the app can't force its icons
 to stay visible. A crowded Mac menu bar may also hide icons. Reopening the

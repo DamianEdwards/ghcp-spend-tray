@@ -20,9 +20,11 @@ internal static class UI
         .InformationalVersion.Split('+', 2)[0] ?? throw new InvalidOperationException("App version is missing.");
     internal static string Money(decimal? amount) => amount is { } value ?
         "$" + value.ToString("N2", CultureInfo.GetCultureInfo("en-US")) : "Unavailable";
+    internal static string MonthlyAmount(AccountView account) => account.MonthlyCredits?.Consumption ?? Money(account.ConsumptionUsd);
+    internal static string MonthlyAmount(DashboardView dashboard) => dashboard.MonthlyCreditsAmount ?? Money(dashboard.ConsumptionUsd);
     internal static string UsagePercentage(AccountView account) =>
         $"{(account.Percent is { } percent ? UsageFormatting.Percentage(percent) : "Unavailable")} of " +
-        $"{(account.CustomBudgetUsd is { } budget ? UsageFormatting.BudgetMoney(budget) : Money(account.AllocationUsd))} " +
+        $"{(account.MonthlyCredits?.Target ?? (account.CustomBudgetUsd is { } budget ? UsageFormatting.BudgetMoney(budget) : Money(account.AllocationUsd)))} " +
         (account.CustomBudgetUsd is not null ? "custom budget" : "limit");
     internal static string TrackingTargetAmount(decimal amount) => UsageFormatting.BudgetMoney(amount);
     internal static string UsageCaption(AccountView account) => account.ActualUsage is not null
@@ -157,13 +159,15 @@ internal static class UI
             " complete reported UTC days multiplied by the exact time remaining until reset. " +
             "Excludes today's partial usage and estimated bars. Reports may lag by up to 3 days. Not an invoice."
         : EstimateMethod;
-    internal static string EstimateContext(PeriodEstimate estimate, bool customBudget = false)
+    internal static string EstimateContext(PeriodEstimate estimate, bool customBudget = false, string? creditsOverage = null)
     {
         if (estimate.UnavailableReason is { } reason) return reason;
         var parts = new List<string>();
         if (estimate.IsEarly) parts.Add("Early estimate");
         if (estimate.ReportedDayCount > 0) parts.Add($"Latest {estimate.ReportedDayCount} reported days");
-        if (estimate.OverAllocationUsd is > 0 and < 1)
+        if (creditsOverage is not null)
+            parts.Add($"{creditsOverage} over " + (customBudget ? "custom budget" : "limit"));
+        else if (estimate.OverAllocationUsd is > 0 and < 1)
             parts.Add("Less than $1 over " + (customBudget ? "custom budget" : "limit"));
         else if (estimate.OverAllocationUsd is { } over && over > 0)
             parts.Add($"About ${decimal.Round(over, 0, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.GetCultureInfo("en-US"))} over " +
@@ -178,7 +182,7 @@ internal static class UI
                 showAmount ? Grid([rightAlignAmount ? GridSize.Star() : GridSize.Auto, GridSize.Auto], [GridSize.Auto],
                     Copy("Estimated at reset").FontSize(12).Grid(column: 0).Margin(0, 0, 12, 0)
                         .AutomationId(idPrefix + "PeriodEstimateLabel"),
-                    Copy(EstimateAmount(estimate)).FontSize(12).Grid(column: 1).HAlign(HorizontalAlignment.Right)
+                    Copy(account.MonthlyCredits?.Estimate ?? EstimateAmount(estimate)).FontSize(12).Grid(column: 1).HAlign(HorizontalAlignment.Right)
                         .AutomationId(idPrefix + "PeriodEstimateAmount").LabeledBy(idPrefix + "PeriodEstimateLabel")) : null,
                 Grid([GridSize.Auto, GridSize.Star()], [GridSize.Auto],
                     estimate.OverAllocationUsd is > 0
@@ -186,7 +190,7 @@ internal static class UI
                             .AutomationName(account.CustomBudgetUsd is not null
                                 ? "Projected over custom budget, not observed usage" : "Projected over limit, not observed usage")
                             .AutomationId(idPrefix + "PeriodEstimateWarning").Grid(column: 0).Margin(0, 0, 6, 0) : null,
-                    Copy(EstimateContext(estimate, account.CustomBudgetUsd is not null)).FontSize(12)
+                    Copy(EstimateContext(estimate, account.CustomBudgetUsd is not null, account.MonthlyCredits?.EstimatedOverage)).FontSize(12)
                         .Foreground(Theme.SecondaryText)
                         .AutomationId(idPrefix + "PeriodEstimateContext").Grid(column: 1))
             ).ToolTip(EstimateDescription + " " + EstimateMethodFor(estimate)).AutomationId(idPrefix + "PeriodEstimate")
@@ -289,7 +293,7 @@ internal sealed class FlyoutComponent(AppSession session) : SessionComponent(ses
                             model.IsLastKnown ? "Last-known / partial total" : "Partial total - some accounts unavailable")
                             .FontSize(12)
                     ).Grid(column: 0).VAlign(VerticalAlignment.Center).Margin(0, 0, 12, 0),
-                    TextBlock(UI.Money(model.ConsumptionUsd)).FontSize(28).SemiBold().AutomationId("TotalConsumption")
+                    TextBlock(UI.MonthlyAmount(model)).FontSize(28).SemiBold().AutomationId("TotalConsumption")
                         .Grid(column: 1).VAlign(VerticalAlignment.Center)
                 ).AutomationId("FlyoutSummary") : null,
                 VStack(10, model.Accounts.Select(AccountCard).ToArray())
@@ -318,7 +322,7 @@ internal sealed class FlyoutComponent(AppSession session) : SessionComponent(ses
             Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto], [GridSize.Auto],
                 UI.AccountPicture(account, 36).Grid(column: 0).Margin(0, 0, 10, 0),
                 VStack(2, TextBlock(account.Name).SemiBold(), UI.Copy(account.Host).FontSize(12)).Grid(column: 1),
-                account.ActualUsage is null ? TextBlock(UI.Money(account.ConsumptionUsd)).FontSize(21).SemiBold()
+                account.ActualUsage is null ? TextBlock(UI.MonthlyAmount(account)).FontSize(21).SemiBold()
                     .VAlign(VerticalAlignment.Center).Grid(column: 2) : null),
             UI.UsageMeter(account, account.Key + "_Flyout_", compact: true),
             UI.DailyConsumption(account, compact: true),
@@ -512,7 +516,7 @@ internal sealed class SettingsComponent(AppSession session) : SessionComponent(s
             VStack(4,
                 UI.Copy("This month's usage").FontSize(12),
                 FlexRow(
-                    TextBlock(UI.Money(model.ConsumptionUsd)).FontSize(32).SemiBold().AutomationId("UsageTotal").Flex(shrink: 0),
+                    TextBlock(UI.MonthlyAmount(model)).FontSize(32).SemiBold().AutomationId("UsageTotal").Flex(shrink: 0),
                     UI.Copy(model.IsComplete ? $"{model.Accounts.Count} connected account(s)" :
                         model.IsLastKnown ? "Last-known / partial total" : "Partial total")
                         .FontSize(12).AutomationId("UsageCoverage").Flex(shrink: 1)) with
@@ -573,9 +577,13 @@ internal sealed class SettingsComponent(AppSession session) : SessionComponent(s
         Card(VStack(10, TextBlock("Refresh interval").SemiBold(),
             UI.Copy("Check each account every 5 to 1440 minutes. The default is 10 minutes."),
             UI.SettingsInput(Session, SettingsField.PollMinutes, Session.PollMinutes, "Refresh interval in minutes", width: 180))),
+        UI.Section("Monthly usage units", "Show monthly usage, estimates, and nearby targets in dollars or AI credits.",
+            ComboBox(["US dollars (USD)", "AI credits"], (int)Session.MonthlyUsageUnit,
+                index => { if (index >= 0) { Session.MonthlyUsageUnit = (MonthlyUsageUnit)index; Session.Notify(); } })
+                .AutomationName("Monthly usage units").AutomationId("MonthlyUsageUnit").IsEnabled(!Session.Busy)),
         Card(VStack(12,
             TextBlock("System tray").SemiBold(),
-            UI.Copy("Show fresh usage against each account's custom budget or API limit, independently of the dollar totals. New accounts are included by default."),
+            UI.Copy("Show fresh usage against each account's custom budget or API limit, independently of the monthly totals. New accounts are included by default."),
             TextBlock("Icon style"),
             ComboBox(["Pie chart", "Percentage number"], (int)Session.TrayStyle,
                 index => { if (index >= 0) { Session.TrayStyle = (TrayIconStyle)index; Session.Notify(); } })
@@ -784,7 +792,7 @@ internal sealed class SettingsComponent(AppSession session) : SessionComponent(s
 
     private static Element UsageSummary(AccountView account, string idPrefix = "") => Card(VStack(12,
         VStack(2, UI.Copy("This month's usage"),
-            account.ActualUsage is null ? TextBlock(UI.Money(account.ConsumptionUsd)).FontSize(36).SemiBold()
+            account.ActualUsage is null ? TextBlock(UI.MonthlyAmount(account)).FontSize(36).SemiBold()
                 .AutomationId(idPrefix + "AccountConsumption") : null),
         UI.UsageMeter(account, idPrefix),
         UI.Copy(account.UpdatedAt is { } updated ? $"Updated {updated.ToLocalTime():g}" : "No observations yet").FontSize(12)
