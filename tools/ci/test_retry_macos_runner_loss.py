@@ -231,8 +231,9 @@ class RetryTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-    ENVIRONMENT = dict(GITHUB_REPOSITORY=REPO, RUN_ID="42", RUN_ATTEMPT="1", WORKFLOW_ID="7", HEAD_BRANCH="feature",
-                       HEAD_REPOSITORY=REPO, POLL_SECONDS="0")
+    # Attempt 2 makes the retry the last one, so the run never waits for a re-run to finish.
+    ENVIRONMENT = dict(GITHUB_REPOSITORY=REPO, RUN_ID="42", RUN_ATTEMPT="2", WORKFLOW_ID="7", HEAD_BRANCH="feature",
+                       HEAD_REPOSITORY=REPO)
 
     def run_main(self, api, **overrides):
         environment = {key: value for key, value in {**self.ENVIRONMENT, **overrides}.items() if value is not None}
@@ -242,10 +243,10 @@ class MainTests(unittest.TestCase):
             return retry.main(), output.getvalue()
 
     def test_reads_the_run_from_the_workflow_environment(self):
-        api = FakeApi()
+        api = FakeApi(attempt=2, lost=(2,))
         code, _ = self.run_main(api)
         self.assertEqual(code, 0)
-        self.assertEqual(posts(api), [rerun_job(1)])
+        self.assertEqual(posts(api), [rerun_job(2)])
 
     def test_skips_runs_without_a_head_branch(self):
         api = FakeApi()
@@ -275,10 +276,28 @@ class GhApiTests(unittest.TestCase):
         with mock.patch.object(retry.subprocess, "check_output", return_value=""):
             self.assertIsNone(retry.gh_api("POST", "repos/owner/repo/actions/jobs/1/rerun"))
 
-    def test_gh_failures_propagate(self):
-        with mock.patch.object(retry.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, ["gh"])):
+    def test_retries_reads_that_fail_transiently(self):
+        failure = subprocess.CalledProcessError(1, ["gh"])
+        with mock.patch.object(retry.subprocess, "check_output", side_effect=[failure, failure, '{"run_attempt": 2}']) \
+                as call, mock.patch.object(retry.time, "sleep") as sleep:
+            self.assertEqual(retry.gh_api("GET", "repos/owner/repo/actions/runs/42"), {"run_attempt": 2})
+        self.assertEqual((call.call_count, sleep.call_count), (3, 2))
+
+    def test_gives_up_on_a_read_that_keeps_failing(self):
+        failure = subprocess.CalledProcessError(1, ["gh"])
+        with mock.patch.object(retry.subprocess, "check_output", side_effect=failure) as call, \
+                mock.patch.object(retry.time, "sleep"):
             with self.assertRaises(subprocess.CalledProcessError):
                 retry.gh_api("GET", "repos/owner/repo/actions/runs/42")
+        self.assertEqual(call.call_count, 3)
+
+    def test_never_repeats_a_write(self):
+        failure = subprocess.CalledProcessError(1, ["gh"])
+        with mock.patch.object(retry.subprocess, "check_output", side_effect=failure) as call, \
+                mock.patch.object(retry.time, "sleep") as sleep:
+            with self.assertRaises(subprocess.CalledProcessError):
+                retry.gh_api("POST", "repos/owner/repo/actions/jobs/1/rerun")
+        self.assertEqual((call.call_count, sleep.call_count), (1, 0))
 
 
 class WorkflowTests(unittest.TestCase):

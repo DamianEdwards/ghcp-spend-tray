@@ -175,15 +175,17 @@ Runner of type hosted even after multiple attempts". That is infrastructure, not
 a test result.
 [macos-runner-retry.yml](../.github/workflows/macos-runner-retry.yml) watches
 completed Verify, CodeQL, Release, macOS Update Feed and Notarization Status
-runs and, when a cancelled macOS job carries that annotation, re-runs only that
-job and its dependents, so other failures in the run are never retried. Each run
-gets at most two extra attempts, counting manual re-runs, and the retry job
-waits for each re-run so that cap holds even if re-runs started with
-`GITHUB_TOKEN` do not trigger the workflow again. It skips runs superseded by a
-newer run of the same workflow on the same branch: re-running an older Verify or
-CodeQL run would cancel the newer one through concurrency, and an older release
-run must not be revived. Jobs in the **production** environment wait for
-approval again on a re-run, and the retry job stops waiting after 80 minutes.
+runs and, when a cancelled macOS job carries that annotation, re-runs that job
+and its dependents, leaving other failed jobs alone. If GitHub rejects a
+single-job re-run, or several macOS jobs were lost, it re-runs all failed jobs
+like **Re-run failed jobs** does. Each run gets at most two extra attempts,
+counting manual re-runs, and the retry job waits for each re-run so that cap
+holds even if re-runs started with `GITHUB_TOKEN` do not trigger the workflow
+again. It skips runs superseded by a newer run of the same workflow on the same
+branch: re-running an older Verify or CodeQL run would cancel the newer one
+through concurrency, and an older release run must not be revived. Jobs in the
+**production** environment wait for approval again on a re-run, and the retry
+job stops waiting after 80 minutes.
 Add any workflow that gains a macOS runner to its watch list;
 `tools/ci/test_retry_macos_runner_loss.py` fails until you do. A `workflow_run`
 workflow runs only from the default branch, so changes to it cannot be exercised

@@ -39,10 +39,19 @@ def clean(value):
     return re.sub(r"[\x00-\x1f\x7f]+", " ", str(value))
 
 
-def gh_api(method, path):
+def gh_api(method, path, *, attempts=3, pause=5):
     # Always pass the method explicitly and put the query in the path: gh switches to POST when given -f/-F fields.
-    output = subprocess.check_output(["gh", "api", "--method", method, path], text=True)
-    return json.loads(output) if output.strip() else None
+    for attempt in range(1, attempts + 1):
+        try:
+            output = subprocess.check_output(["gh", "api", "--method", method, path], text=True)
+        except subprocess.CalledProcessError:
+            # Only reads are repeated: a re-run request that failed may still have been accepted. One transient
+            # error shouldn't end a watch that can last over an hour.
+            if method != "GET" or attempt == attempts:
+                raise
+            time.sleep(pause)
+        else:
+            return json.loads(output) if output.strip() else None
 
 
 def read_run(api, trigger):
@@ -148,7 +157,7 @@ def main():
             return 0
         trigger = Trigger(os.environ["GITHUB_REPOSITORY"], int(os.environ["RUN_ID"]), int(os.environ["RUN_ATTEMPT"]),
                           int(os.environ["WORKFLOW_ID"]), branch, head_repository)
-        retry(gh_api, trigger, poll_seconds=int(os.environ.get("POLL_SECONDS", POLL_SECONDS)))
+        retry(gh_api, trigger)
     except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
         say(f"::error::macOS runner retry failed: {clean(error)}")
         return 1
