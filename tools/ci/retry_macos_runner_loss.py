@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Re-run a failed workflow run whose macOS job never got a hosted runner.
 
-Each retry re-runs only the lost job and its dependents, so genuine failures are never repeated. The loop waits for
-every retry so the cap holds even if re-runs started with GITHUB_TOKEN don't trigger workflow_run again.
+A retry re-runs the lost job and its dependents. It doesn't wait for the result: the re-run's completion triggers
+workflow_run again, and MAX_ATTEMPTS caps the attempts.
 """
 
 import json
@@ -15,8 +15,6 @@ from typing import NamedTuple
 import urllib.parse
 
 MAX_ATTEMPTS = 3
-POLL_SECONDS = 60
-WATCH_MINUTES = 80
 PAGE_SIZE = 100
 LOST_RUNNER_MESSAGE = "was not acquired by Runner"
 
@@ -45,8 +43,8 @@ def gh_api(method, path, *, attempts=3, pause=5):
         try:
             output = subprocess.check_output(["gh", "api", "--method", method, path], text=True)
         except subprocess.CalledProcessError:
-            # Only reads are repeated: a re-run request that failed may still have been accepted. One transient
-            # error shouldn't end a watch that can last over an hour.
+            # Only reads are repeated: a re-run request that failed may still have been accepted. A transient read
+            # error would otherwise lose the only retry this attempt's completion triggers.
             if method != "GET" or attempt == attempts:
                 raise
             time.sleep(pause)
@@ -99,54 +97,35 @@ def rerun(api, trigger, lost):
     api("POST", f"{repo}/actions/runs/{trigger.run_id}/rerun-failed-jobs")
 
 
-def retry(api, trigger, *, max_attempts=MAX_ATTEMPTS, poll_seconds=POLL_SECONDS, watch_seconds=WATCH_MINUTES * 60,
-          sleep=time.sleep, clock=time.monotonic):
+def retry(api, trigger):
     run_id, attempt = trigger.run_id, trigger.attempt
-    deadline = clock() + watch_seconds
-    while True:
-        current, status, conclusion = read_run(api, trigger)
-        if current != attempt:
-            say(f"::notice::Run {run_id} is already on attempt {current}; leaving attempt {attempt} alone.")
-            return
-        if status != "completed" or conclusion != "failure":
-            say(f"Run {run_id} attempt {attempt} is {status} ({conclusion}); nothing to retry.")
-            return
+    current, status, conclusion = read_run(api, trigger)
+    if current != attempt:
+        say(f"::notice::Run {run_id} is already on attempt {current}; leaving attempt {attempt} alone.")
+        return
+    if status != "completed" or conclusion != "failure":
+        say(f"Run {run_id} attempt {attempt} is {status} ({conclusion}); nothing to retry.")
+        return
 
-        # Re-running an older run would cancel a newer one through cancel-in-progress or revive a stale release.
-        newest = newest_run_id(api, trigger)
-        if newest is not None and newest != run_id:
-            say(f"::notice::Run {newest} supersedes run {run_id}; not retrying.")
-            return
+    # Re-running an older run would cancel a newer one through cancel-in-progress or revive a stale release.
+    newest = newest_run_id(api, trigger)
+    if newest is not None and newest != run_id:
+        say(f"::notice::Run {newest} supersedes run {run_id}; not retrying.")
+        return
 
-        lost = lost_runner_jobs(api, trigger, attempt)
-        if not lost:
-            say(f"Run {run_id} attempt {attempt} didn't fail because of a lost macOS runner; nothing to retry.")
-            return
-        for job in lost:
-            say(f"Job '{clean(job['name'])}' ({job['id']}) was cancelled because no macOS runner picked it up.")
-        if attempt >= max_attempts:
-            say(f"::warning::Run {run_id} lost a macOS runner on attempt {attempt}, the retry limit; "
-                "re-run it manually.")
-            return
+    lost = lost_runner_jobs(api, trigger, attempt)
+    if not lost:
+        say(f"Run {run_id} attempt {attempt} didn't fail because of a lost macOS runner; nothing to retry.")
+        return
+    for job in lost:
+        say(f"Job '{clean(job['name'])}' ({job['id']}) was cancelled because no macOS runner picked it up.")
+    if attempt >= MAX_ATTEMPTS:
+        say(f"::warning::Run {run_id} lost a macOS runner on attempt {attempt}, the retry limit; re-run it manually.")
+        return
 
-        what = f"job {lost[0]['id']}" if len(lost) == 1 else "failed jobs"
-        say(f"::notice::Re-running {what} of run {run_id} (attempt {attempt + 1} of {max_attempts}).")
-        rerun(api, trigger, lost)
-        attempt += 1
-        if attempt >= max_attempts:
-            return
-
-        say(f"Waiting for run {run_id} attempt {attempt} to finish...")
-        while True:
-            sleep(poll_seconds)
-            current, status, _ = read_run(api, trigger)
-            if current > attempt or (current == attempt and status == "completed"):
-                break
-            if clock() >= deadline:
-                say(f"::notice::Stopped waiting for run {run_id} attempt {attempt} after {watch_seconds // 60} "
-                    "minutes (it may be waiting for approval); a later runner loss needs a manual re-run unless "
-                    "its completion triggers this workflow again.")
-                return
+    what = f"job {lost[0]['id']}" if len(lost) == 1 else "failed jobs"
+    say(f"::notice::Re-running {what} of run {run_id} (attempt {attempt + 1} of {MAX_ATTEMPTS}).")
+    rerun(api, trigger, lost)
 
 
 def main():

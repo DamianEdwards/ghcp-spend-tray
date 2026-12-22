@@ -28,19 +28,6 @@ def rerun_job(attempt, kind=TEST_MACOS):
     return f"POST repos/{REPO}/actions/jobs/{job_id(attempt, kind)}/rerun"
 
 
-class Clock:
-    def __init__(self):
-        self.now = 0
-
-    def __call__(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
-        if self.now > 24 * 3600:
-            raise AssertionError("The wait loop kept polling for a day.")
-
-
 class FakeApi:
     """Answers like the GitHub REST API for run 42 (workflow 7, branch feature) of owner/repo.
 
@@ -48,14 +35,13 @@ class FakeApi:
     runs from every branch unless a branch filter is sent.
     """
 
-    def __init__(self, attempt=1, lost=(1,), polls=1, newer_run=False, second_mac_lost=False, ordinary_cancel=False,
-                 reject_job_rerun=False, padding=0, job_name="test (macos-26)", lost_level="failure",
-                 rerun_while_waiting=False):
-        self.attempt, self.lost, self.polls, self.waiting = attempt, set(lost), polls, 0
+    def __init__(self, attempt=1, lost=(1,), running=False, newer_run=False, second_mac_lost=False,
+                 ordinary_cancel=False, reject_job_rerun=False, padding=0, job_name="test (macos-26)",
+                 lost_level="failure"):
+        self.attempt, self.lost, self.running = attempt, set(lost), running
         self.newer_run, self.second_mac_lost = newer_run, second_mac_lost
         self.ordinary_cancel, self.reject_job_rerun = ordinary_cancel, reject_job_rerun
-        self.padding, self.job_name = padding, job_name
-        self.lost_level, self.rerun_while_waiting = lost_level, rerun_while_waiting
+        self.padding, self.job_name, self.lost_level = padding, job_name, lost_level
         self.calls = []
 
     def __call__(self, method, path):
@@ -78,16 +64,11 @@ class FakeApi:
         if job_rerun or route == RERUN_FAILED:
             if job_rerun and self.reject_job_rerun:
                 raise subprocess.CalledProcessError(1, ["gh", "api", path])
-            self.attempt += 1
-            self.waiting = self.polls
             return None
         raise AssertionError(f"Unexpected gh call: {method} {path}")
 
     def run_state(self):
-        if self.waiting:
-            self.waiting -= 1
-            if self.rerun_while_waiting:
-                self.attempt, self.rerun_while_waiting = self.attempt + 1, False
+        if self.running:
             return dict(run_attempt=self.attempt, status="in_progress", conclusion=None)
         conclusion = "failure" if self.attempt in self.lost else "success"
         return dict(run_attempt=self.attempt, status="completed", conclusion=conclusion)
@@ -132,29 +113,25 @@ def posts(api):
     return [call for call in api.calls if call.startswith("POST ")]
 
 
-def run_retry(api, attempt=1, **options):
-    clock = Clock()
-    options.setdefault("poll_seconds", 0)
+def run_retry(api, attempt=1):
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
-        retry.retry(api, TRIGGER._replace(attempt=attempt), sleep=clock.sleep, clock=clock, **options)
+        retry.retry(api, TRIGGER._replace(attempt=attempt))
     return output.getvalue()
 
 
 class RetryTests(unittest.TestCase):
-    def test_retries_only_the_lost_job_and_waits_for_the_result(self):
+    def test_retries_only_the_lost_job_without_waiting_for_the_result(self):
         api = FakeApi()
-        output = run_retry(api)
-        self.assertEqual(posts(api), [rerun_job(1)])
-        self.assertIn("Waiting for run 42 attempt 2", output)
-        self.assertEqual(api.attempt, 2)
-
-    def test_stops_after_two_retries_without_waiting_for_the_last(self):
-        api = FakeApi(lost=(1, 2))
         run_retry(api)
-        self.assertEqual(posts(api), [rerun_job(1), rerun_job(2)])
-        self.assertEqual(api.calls[-1], rerun_job(2))
-        self.assertEqual(api.attempt, 3)
+        self.assertEqual(posts(api), [rerun_job(1)])
+        self.assertEqual(api.calls[-1], rerun_job(1))
+
+    def test_retries_a_second_runner_loss_as_the_last_attempt(self):
+        api = FakeApi(attempt=2, lost=(2,))
+        output = run_retry(api, attempt=2)
+        self.assertEqual(posts(api), [rerun_job(2)])
+        self.assertIn("attempt 3 of 3", output)
 
     def test_leaves_a_run_at_the_retry_limit_alone(self):
         api = FakeApi(attempt=3, lost=(3,))
@@ -175,9 +152,7 @@ class RetryTests(unittest.TestCase):
         self.assertIn("didn't fail because of a lost macOS runner", output)
 
     def test_ignores_runs_that_are_running_or_succeeded(self):
-        running = FakeApi()
-        running.waiting = 1
-        for api in (running, FakeApi(lost=())):
+        for api in (FakeApi(running=True), FakeApi(lost=())):
             with self.subTest(calls=api.calls):
                 self.assertIn("nothing to retry", run_retry(api))
                 self.assertEqual(posts(api), [])
@@ -205,18 +180,6 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(posts(api), [rerun_job(1), RERUN_FAILED])
         self.assertIn("rejected", output)
 
-    def test_stops_waiting_at_the_watch_deadline(self):
-        api = FakeApi(polls=float("inf"))
-        output = run_retry(api, poll_seconds=60, watch_seconds=120)
-        self.assertEqual(posts(api), [rerun_job(1)])
-        self.assertIn("Stopped waiting for run 42 attempt 2 after 2 minutes", output)
-
-    def test_stops_waiting_when_someone_else_reruns_the_run(self):
-        api = FakeApi(rerun_while_waiting=True)
-        output = run_retry(api, poll_seconds=60, watch_seconds=3600)
-        self.assertEqual(posts(api), [rerun_job(1)])
-        self.assertIn("already on attempt 3", output)
-
     def test_finds_lost_jobs_beyond_the_first_page(self):
         api = FakeApi(padding=retry.PAGE_SIZE)
         run_retry(api)
@@ -231,8 +194,7 @@ class RetryTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-    # Attempt 2 makes the retry the last one, so the run never waits for a re-run to finish.
-    ENVIRONMENT = dict(GITHUB_REPOSITORY=REPO, RUN_ID="42", RUN_ATTEMPT="2", WORKFLOW_ID="7", HEAD_BRANCH="feature",
+    ENVIRONMENT = dict(GITHUB_REPOSITORY=REPO, RUN_ID="42", RUN_ATTEMPT="1", WORKFLOW_ID="7", HEAD_BRANCH="feature",
                        HEAD_REPOSITORY=REPO)
 
     def run_main(self, api, **overrides):
@@ -243,10 +205,10 @@ class MainTests(unittest.TestCase):
             return retry.main(), output.getvalue()
 
     def test_reads_the_run_from_the_workflow_environment(self):
-        api = FakeApi(attempt=2, lost=(2,))
+        api = FakeApi()
         code, _ = self.run_main(api)
         self.assertEqual(code, 0)
-        self.assertEqual(posts(api), [rerun_job(2)])
+        self.assertEqual(posts(api), [rerun_job(1)])
 
     def test_skips_runs_without_a_head_branch(self):
         api = FakeApi()
@@ -346,11 +308,9 @@ class WorkflowTests(unittest.TestCase):
         for value in environment.values():
             self.assertRegex(value, r"^\$\{\{ github\.event\.workflow_run\.[a-z_.]+ \}\}$")
 
-    def test_serialises_retries_per_run_and_outlasts_the_watch_deadline(self):
-        self.assertIn("group: macos-runner-retry-${{ github.event.workflow_run.id }}", self.workflow)
-        self.assertIn("cancel-in-progress: false", self.workflow)
+    def test_the_retry_job_never_waits_for_a_re_run(self):
         timeout = int(re.search(r"timeout-minutes: (\d+)", self.workflow).group(1))
-        self.assertGreater(timeout, retry.WATCH_MINUTES)
+        self.assertLessEqual(timeout, 10)
 
 
 if __name__ == "__main__":
