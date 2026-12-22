@@ -189,6 +189,16 @@ newer tag stops the retry. If planning or artifact upload failed before any
 platform began, start a new dispatch rather than inventing a replacement plan.
 Do not run older copies of the pre-unification release workflows concurrently.
 
+A macOS job that never received a hosted runner ("The job was not acquired by
+Runner of type hosted even after multiple attempts") is retried automatically by
+[macos-runner-retry.yml](../.github/workflows/macos-runner-retry.yml). That job
+never started, so nothing was published; only it and its dependents re-run, at
+most twice, and each re-run waits for **production** approval again. While it
+waits it holds the release concurrency group, so new dispatches queue behind it
+until it is approved or rejected. Other failures, and runs superseded by a newer
+dispatch, are never retried automatically. See
+[VALIDATION.md](VALIDATION.md#ci-and-release-tooling).
+
 ## Reserve the Microsoft Store product
 
 1. Complete enrollment in the Microsoft Store Windows developer program in
