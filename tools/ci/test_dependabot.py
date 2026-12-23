@@ -69,11 +69,18 @@ class DependabotTests(unittest.TestCase):
         self.assertIn('directory: "/"', actions)
         self.assertEqual(["*"], groups(actions)["actions"])
 
-    def test_nuget_cooldown_matches_minimum_publish_age(self):
+    def test_nuget_minimum_publish_age_is_enforced_and_matches_cooldown(self):
         source = ET.parse(ROOT / "nuget.config").find("packageSources/add[@key='nuget.org']")
         cooldown = re.search(r"^    cooldown:\n      default-days: (\d+)$", self.updates["nuget"], re.MULTILINE)
         self.assertIsNotNone(cooldown, "Dependabot must wait as long as nuget.config's minimum publish age.")
         self.assertEqual(int(source.get("minPublishAgeHours")), int(cooldown.group(1)) * 24)
+        sdk_version = json.loads((ROOT / "global.json").read_text())["sdk"]["version"]
+        sdk_version_parts = tuple(map(int, sdk_version.split(".")[:3]))
+        self.assertGreaterEqual(
+            sdk_version_parts,
+            (11, 0, 100),
+            "The pinned SDK must enforce nuget.config's minimum publish age.",
+        )
 
     def test_auto_merge_skips_groups_that_dependabot_matches_first(self):
         workflow = (ROOT / ".github/workflows/dependabot-auto-merge.yml").read_text()

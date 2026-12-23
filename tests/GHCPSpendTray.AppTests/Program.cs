@@ -231,7 +231,7 @@ try
         draft.ExpandedUsageAccounts.Add("github.com:1");
         await app.RefreshAsync();
         DrainDraftCallbacks();
-        Check(draft.ExpandedUsageAccounts.SetEquals(["github.com:1"]),
+        Check(draft.ExpandedUsageAccounts.SetEquals(new[] { "github.com:1" }),
             "refresh preserves the open account disclosure without expanding other accounts");
         int shellCalls = 0;
         var palette = new TrayPalette(0xFF000000, 0xFFFFFFFF);
@@ -263,7 +263,7 @@ try
             app.Settings.ExcludedTrayAccounts!.Length == 0 &&
             await File.ReadAllTextAsync(Path.Combine(root, "config.json")) == beforeSettings,
             "preview changes never publish installed icons or change controller/persisted settings");
-        draft.ExcludedTrayAccounts.UnionWith(["github.com:1", "msft.ghe.com:3"]);
+        draft.ExcludedTrayAccounts.UnionWith(new[] { "github.com:1", "msft.ghe.com:3" });
         draft.Notify();
         Check(draft.PreviewTray() is { Icons.Count: 1, RollUp.Percent: null, RollUp.SelectedAccounts: 0 } &&
             shellCalls == beforeCalls, "deselecting all previews neutral without retiring installed icons");
@@ -416,9 +416,9 @@ try
     {
         disclosure.Initialize();
         await Until(() => disclosure.Initialized && !disclosure.Busy);
-        disclosure.ExpandedUsageAccounts.UnionWith(["github.com:1", "github.com:2"]);
+        disclosure.ExpandedUsageAccounts.UnionWith(new[] { "github.com:1", "github.com:2" });
         await app.RemoveAsync("github.com:2");
-        Check(disclosure.ExpandedUsageAccounts.SetEquals(["github.com:1"]),
+        Check(disclosure.ExpandedUsageAccounts.SetEquals(new[] { "github.com:1" }),
             "removing an account retires only its usage disclosure state");
     }
     Check(!credentials.Values.ContainsKey("github.com:2") && (await Load()).Accounts.Length == 2, "local removal deletes credential and configuration");

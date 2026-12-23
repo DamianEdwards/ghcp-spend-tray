@@ -413,7 +413,8 @@ to that group; `tools/ci/test_dependabot.py` fails until you do.
 nuget.org. NuGet 8 and .NET SDK 11.0.100 enforce it, and only for automatic
 version selection, such as `dotnet package add` without a version and floating
 references (which fail with `NU1020`); restoring explicit versions is
-unaffected. The pinned .NET 10 SDK ignores it, so Dependabot's matching
-seven-day NuGet `cooldown` is what delays new versions here. Keep the two equal;
-`tools/ci/test_dependabot.py` checks this. Cooldown does not delay security
-updates.
+unaffected. The repository pins .NET SDK 11.0.101, so the publish-age policy
+applies in local and CI package operations. Dependabot's matching seven-day
+NuGet `cooldown` also delays version updates. Keep the two equal;
+`tools/ci/test_dependabot.py` checks both the cooldown and the minimum SDK
+version. Cooldown does not delay security updates.
