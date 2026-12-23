@@ -1,0 +1,63 @@
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# The latest push decides, so an older run can't re-enable auto-merge after a newer one disabled it.
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'DamianEdwards/ghcp-spend-tray'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Anyone else's commit (or an unsigned one) means the PR needs a human review before merging.
+      - name: Verify every commit is from Dependabot
+        id: commits
+        run: |
+          unexpected="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits" \
+            --jq '.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true) | .sha')"
+          if [ -n "$unexpected" ]; then
+            echo "::warning::Commits not authored and signed by Dependabot: $(echo "$unexpected" | tr '\n' ' ')"
+            echo "dependabot-only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dependabot-only=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Disable auto-merge
+        if: steps.commits.outputs.dependabot-only != 'true'
+        run: |
+          if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch Dependabot metadata
+        if: steps.commits.outputs.dependabot-only == 'true'
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # Auto-merge waits for the required Verification check before squash-merging.
+      # No PR check runs the npm artwork tooling or the actions-manual-review group, so those updates need a manual review.
+      - name: Enable auto-merge
+        if: >-
+          steps.commits.outputs.dependabot-only == 'true' &&
+          steps.metadata.outputs.package-ecosystem != 'npm_and_yarn' &&
+          steps.metadata.outputs.dependency-group != 'actions-manual-review'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

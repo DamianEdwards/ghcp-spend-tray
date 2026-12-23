@@ -7,6 +7,9 @@ updates:
     schedule:
       interval: "weekly"
       day: "wednesday"
+    # Match nuget.config's 168-hour minimum publish age for version updates.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       windows-app-sdk:
@@ -32,6 +35,19 @@ updates:
       day: "wednesday"
     open-pull-requests-limit: 5
     groups:
+      # Never auto-merged: no PR check runs these, because only release, Store, Pages, or scheduled
+      # workflows use them, or their lanes are skipped for workflow-only Dependabot PRs.
+      # Dependabot assigns a dependency to the first group it matches, so the catch-all stays last.
+      actions-manual-review:
+        patterns:
+          - "actions/attest"
+          - "actions/deploy-pages"
+          - "actions/download-artifact"
+          - "actions/upload-pages-artifact"
+          - "azure/artifact-signing-action"
+          - "azure/login"
+          - "DavidAnson/markdownlint-cli2-action"
+          - "github/codeql-action/*"
       actions:
         patterns:
           - "*"
