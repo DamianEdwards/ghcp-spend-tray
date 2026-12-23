@@ -169,6 +169,28 @@ Do not infer success for a skipped platform from another platform's passing job.
 Dependabot pull requests that change only `.github/workflows/` skip macOS lanes
 to conserve capacity-constrained runners; pushes to `main` still run them.
 
+Hosted macOS runners are capacity constrained enough that a queued job is
+sometimes cancelled after 15 minutes or more with "The job was not acquired by
+Runner of type hosted even after multiple attempts". That is infrastructure, not
+a test result.
+[macos-runner-retry.yml](../.github/workflows/macos-runner-retry.yml) watches
+completed Verify, CodeQL, Release, macOS Update Feed and Notarization Status
+runs and, when a cancelled macOS job carries that annotation, re-runs that job
+and its dependents, leaving other failed jobs alone. If GitHub rejects a
+single-job re-run, or several macOS jobs were lost, it re-runs all failed jobs
+like **Re-run failed jobs** does. Each run gets at most two extra attempts,
+counting manual re-runs: a run already on its third attempt is left alone. The
+retry job does not wait for the re-run; when the re-run finishes, its own
+completion triggers the workflow again, which retries once more if the runner
+was lost again. It skips runs superseded by a newer run of the same workflow on
+the same branch: re-running an older Verify or CodeQL run would cancel the
+newer one through concurrency, and an older release run must not be revived.
+Jobs in the **production** environment wait for approval again on a re-run.
+Add any workflow that gains a macOS runner to its watch list;
+`tools/ci/test_retry_macos_runner_loss.py` fails until you do. A `workflow_run`
+workflow runs only from the default branch, so changes to it cannot be exercised
+on a pull request; that test replays the real response shapes instead.
+
 ## Coverage boundaries
 
 | Check | Establishes | Does not establish |
