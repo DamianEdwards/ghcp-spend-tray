@@ -397,3 +397,23 @@ Xcode/Apple SDK pins require manual updates and Mac
 verification; add Swift package coverage if external Swift packages are introduced.
 Preserve read-only default Actions permissions, full-SHA action pins, and the
 required aggregate Verification branch check.
+
+[dependabot-auto-merge.yml](../.github/workflows/dependabot-auto-merge.yml)
+turns on squash auto-merge for Dependabot pull requests, so they merge once the
+required **Verification** check passes; keep **Allow auto-merge** enabled. It
+does so only when every commit is authored by `dependabot[bot]` with a verified
+signature, and disables auto-merge if a later push adds anything else. Updates
+that no PR check exercises always need a manual merge: npm artwork tooling and
+the `actions-manual-review` group in `dependabot.yml` (release, Store, Pages, and
+scheduled CodeQL actions, and the macOS and Markdown lane actions that
+workflow-only Dependabot PRs skip). Add any new action that PR checks do not run
+to that group; `tools/ci/test_dependabot.py` fails until you do.
+
+[nuget.config](../nuget.config) sets a 168-hour minimum publish age for
+nuget.org. NuGet 8 and .NET SDK 11.0.100 enforce it, and only for automatic
+version selection, such as `dotnet package add` without a version and floating
+references (which fail with `NU1020`); restoring explicit versions is
+unaffected. The pinned .NET 10 SDK ignores it, so Dependabot's matching
+seven-day NuGet `cooldown` is what delays new versions here. Keep the two equal;
+`tools/ci/test_dependabot.py` checks this. Cooldown does not delay security
+updates.

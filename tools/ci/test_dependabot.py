@@ -9,6 +9,15 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def groups(configuration):
+    pattern = re.compile(r'^      ([\w-]+):\n        patterns:\n((?:          - "[^"]+"\n)+)', re.MULTILINE)
+    return {name: re.findall(r'"([^"]+)"', patterns) for name, patterns in pattern.findall(configuration)}
+
+
+def actions_used(workflow):
+    return set(re.findall(r"^\s*(?:-\s*)?uses:\s*([^@\s]+)@", workflow.read_text(), re.MULTILINE))
+
+
 class DependabotTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -58,7 +67,37 @@ class DependabotTests(unittest.TestCase):
         self.assertIn('"version-update:semver-minor"', sdk)
         actions = self.updates["github-actions"]
         self.assertIn('directory: "/"', actions)
-        self.assertIn("groups:\n      actions:", actions)
+        self.assertEqual(["*"], groups(actions)["actions"])
+
+    def test_nuget_cooldown_matches_minimum_publish_age(self):
+        source = ET.parse(ROOT / "nuget.config").find("packageSources/add[@key='nuget.org']")
+        cooldown = re.search(r"^    cooldown:\n      default-days: (\d+)$", self.updates["nuget"], re.MULTILINE)
+        self.assertIsNotNone(cooldown, "Dependabot must wait as long as nuget.config's minimum publish age.")
+        self.assertEqual(int(source.get("minPublishAgeHours")), int(cooldown.group(1)) * 24)
+
+    def test_auto_merge_skips_groups_that_dependabot_matches_first(self):
+        workflow = (ROOT / ".github/workflows/dependabot-auto-merge.yml").read_text()
+        skipped = re.findall(r"dependency-group != '([^']+)'", workflow)
+        names = list(groups(self.updates["github-actions"]))
+        self.assertTrue(skipped)
+        for group in skipped:
+            with self.subTest(group=group):
+                self.assertIn(group, names)
+                self.assertLess(names.index(group), names.index("actions"),
+                                "Dependabot assigns a dependency to the first group it matches.")
+
+    def test_actions_that_pr_checks_do_not_run_require_manual_review(self):
+        workflows = ROOT / ".github/workflows"
+        covered = actions_used(workflows / "verify.yml")
+        manual = groups(self.updates["github-actions"])["actions-manual-review"]
+        for workflow in workflows.glob("*.yml"):
+            # The auto-merge workflow runs its own actions on every Dependabot PR.
+            if workflow.name in ("verify.yml", "dependabot-auto-merge.yml"):
+                continue
+            for action in sorted(actions_used(workflow) - covered):
+                with self.subTest(workflow=workflow.name, action=action):
+                    self.assertTrue(any(fnmatchcase(action, pattern) for pattern in manual),
+                                    "Add actions that PR checks do not run to actions-manual-review in dependabot.yml.")
 
     def test_all_updates_are_weekly_on_wednesday(self):
         for ecosystem, configuration in self.updates.items():
